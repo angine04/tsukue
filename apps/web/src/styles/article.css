@@ -12,13 +12,25 @@
   position: fixed;
   inset: 0;
   z-index: 100;
-  background: rgba(26, 16, 8, 0.6);
-  backdrop-filter: blur(4px);
+  background: transparent;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 2rem;
   overflow-y: auto;
+}
+
+.article-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+}
+
+/* Static/no-JS routes keep their own backdrop; only the enhanced one fades. */
+.article-sheet-backdrop,
+.article-sheet-overlay[data-sheet-fallback] {
+  background: rgba(26, 16, 8, 0.6);
+  backdrop-filter: blur(4px);
 }
 
 /*
@@ -28,6 +40,7 @@
  */
 .article-sheet {
   position: relative;
+  z-index: 1;
   width: 100%;
   max-height: 90vh;
   overflow-y: auto;

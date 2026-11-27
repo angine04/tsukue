@@ -53,6 +53,13 @@ export default function Sheet({
 }: SheetProps) {
   const contentRef = useRef<HTMLDivElement>(null);
   const backRef = useRef<HTMLButtonElement>(null);
+  // Fading the modal itself would hide the new paper after its card unmounts.
+  const fade = {
+    initial: instant ? false : { opacity: 0 },
+    animate: { opacity: 1 },
+    exit: instant ? undefined : { opacity: 0 },
+    transition: { duration: 0.2 },
+  } as const;
 
   useEffect(() => {
     if (!contentRef.current) return;
@@ -82,20 +89,20 @@ export default function Sheet({
   }, [instant]);
 
   return (
-    <motion.div
-      className="article-sheet-overlay"
-      initial={instant ? false : { opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={instant ? undefined : { opacity: 0 }}
-      transition={{ duration: 0.2 }}
-      onClick={onClose}
-    >
+    <motion.div className="article-sheet-overlay" onClick={onClose}>
+      <motion.div
+        className="article-sheet-backdrop"
+        aria-hidden="true"
+        {...fade}
+      />
       <motion.article
         layoutId={instant ? undefined : layoutId}
+        {...(layoutId ? {} : fade)}
         className="sheet-surface article-sheet"
         role="dialog"
         aria-modal="true"
         aria-label={label}
+        style={{ opacity: 1 }}
         onClick={(event) => event.stopPropagation()}
       >
         <button

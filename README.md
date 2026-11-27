@@ -247,6 +247,14 @@ Viewport protection is released while a reading sheet is open and does not
 apply to ordinary pages. OS/browser-chrome edge gestures outside the page are
 not controlled by this policy.
 
+### Card transitions
+
+Shared-layout article openings keep the paper opaque while a separate backdrop
+layer fades in. Fading the modal container would also hide the arriving paper
+after its source card unmounts, leaving blank frames during the handoff.
+About sheets retain their own fade, and direct article landings remain instant.
+Static/no-JS article routes keep a fully painted backdrop without animation.
+
 ### Fonts
 
 Fonts are self-hosted via [fontsource](https://fontsource.org/) packages:

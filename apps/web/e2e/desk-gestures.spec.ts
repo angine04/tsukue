@@ -32,8 +32,21 @@ test("owns outward horizontal wheel gestures at both rail edges", async ({
 }) => {
   const rail = page.locator(".desk-rail");
   for (const end of [false, true]) {
-    await rail.evaluate((element, atEnd) => {
-      element.scrollLeft = atEnd ? element.scrollWidth : 0;
+    await rail.evaluate(async (element, atEnd) => {
+      // Let responsive rail geometry settle before exercising its boundary.
+      let stable = 0;
+      let previousWidth = -1;
+      for (let frame = 0; frame < 60 && stable < 3; frame += 1) {
+        element.scrollLeft = atEnd ? element.scrollWidth : 0;
+        await new Promise<number>((resolve) => requestAnimationFrame(resolve));
+        const width = element.scrollWidth;
+        const edge = atEnd ? width - element.clientWidth : 0;
+        stable =
+          width === previousWidth && Math.abs(element.scrollLeft - edge) < 1
+            ? stable + 1
+            : 0;
+        previousWidth = width;
+      }
     }, end);
     await expect
       .poll(() =>

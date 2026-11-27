@@ -237,6 +237,16 @@ Layout, spacing, type and form controls are utilities on the markup; paper,
 texture, shadow, rotation and motion stay in `desk.css`, `cards.css`,
 `article.css` and `mdx.css`.
 
+### Desk gestures
+
+The desk contains horizontal overscroll at both the rail and the viewport.
+Outward horizontal wheel gestures are cancelled even at the first or last
+card, instead of escaping into browser Back/Forward navigation. Pure vertical
+wheel input at an edge, pinch zoom and navigation shortcuts remain available.
+Viewport protection is released while a reading sheet is open and does not
+apply to ordinary pages. OS/browser-chrome edge gestures outside the page are
+not controlled by this policy.
+
 ### Fonts
 
 Fonts are self-hosted via [fontsource](https://fontsource.org/) packages:

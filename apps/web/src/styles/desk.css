@@ -143,7 +143,7 @@
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
-  overscroll-behavior-x: contain;
+  overscroll-behavior-x: none;
 }
 
 .desk-rail::-webkit-scrollbar {

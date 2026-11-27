@@ -385,6 +385,7 @@ function DeskRail({
     if (!rail) return;
 
     const onWheel = (event: WheelEvent) => {
+      if (event.ctrlKey) return;
       const unit =
         event.deltaMode === 1
           ? WHEEL_LINE_PX
@@ -398,8 +399,8 @@ function DeskRail({
       const delta = dominant * unit;
       if (delta === 0) return;
 
-      // Cheap boundary test against cached geometry, so a gesture at either end
-      // costs nothing and can fall through to scroll the page.
+      // Horizontal edge gestures must not escape into browser history.
+      // Pure vertical input can still fall through to scroll the page.
       const maxScroll = Math.max(
         0,
         (centresRef.current[centresRef.current.length - 1] ?? 0) +
@@ -408,7 +409,10 @@ function DeskRail({
       );
       const atStart = rail.scrollLeft <= 1;
       const atEnd = rail.scrollLeft >= maxScroll - 1;
-      if ((delta < 0 && atStart) || (delta > 0 && atEnd)) return;
+      if ((delta < 0 && atStart) || (delta > 0 && atEnd)) {
+        if (event.deltaX !== 0 && event.cancelable) event.preventDefault();
+        return;
+      }
 
       // Anything already animating would fight the hand, so it yields first.
       if (navFrameRef.current) {
@@ -425,6 +429,8 @@ function DeskRail({
   }, []);
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLUListElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
+      return;
     if (event.key === "ArrowLeft") {
       event.preventDefault();
       moveTo(focusedIndex - 1);

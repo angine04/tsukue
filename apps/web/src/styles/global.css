@@ -76,6 +76,12 @@
  * default that markup can override.
  */
 @layer base {
+  /* The viewport also owns history swipes; containing only the rail is not enough.
+     Reading sheets retain normal browser navigation gestures. */
+  html:has(.desk-app):not(:has([data-sheet-fallback], .article-sheet-overlay)) {
+    overscroll-behavior-x: none;
+  }
+
   :focus-visible {
     outline: 2px solid var(--color-accent);
     outline-offset: 3px;

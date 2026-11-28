@@ -74,6 +74,10 @@ function DeskRail({
   // into refs rather than re-attaching the listener on every focus change.
   const focusedIndexRef = useRef(focusedIndex);
   const navTargetRef = useRef<number | null>(null);
+  const pointerSelectionRef = useRef<{
+    index: number;
+    nearest: number;
+  } | null>(null);
 
   /**
    * `settleOn` runs from an animation callback and needs the latest geometry
@@ -87,6 +91,27 @@ function DeskRail({
     const centre = centresRef.current[index];
     if (!rail || centre === undefined) return null;
     return centre - rail.clientWidth / 2;
+  }, []);
+
+  const nearestCardIndex = useCallback(() => {
+    const rail = railRef.current;
+    if (!rail) return focusedIndexRef.current;
+    const bounds = rail.getBoundingClientRect();
+    const centre = bounds.left + bounds.width / 2;
+    let nearest = focusedIndexRef.current;
+    let distance = Infinity;
+    for (let index = 0; index < slotsRef.current.length; index++) {
+      const slot = slotsRef.current[index];
+      if (!slot) continue;
+      const card = slot.querySelector(".desk-card") ?? slot;
+      const box = card.getBoundingClientRect();
+      const nextDistance = Math.abs(box.left + box.width / 2 - centre);
+      if (nextDistance < distance) {
+        nearest = index;
+        distance = nextDistance;
+      }
+    }
+    return nearest;
   }, []);
 
   /**
@@ -337,12 +362,11 @@ function DeskRail({
   const moveTo = useCallback(
     (index: number, duration = NAV_MS) => {
       const next = Math.min(items.length - 1, Math.max(0, index));
-      // Compared against the ref, not the render's prop, so several requests
-      // inside one frame each still advance.
-      if (next === focusedIndexRef.current) return;
-      focusedIndexRef.current = next;
+      if (next !== focusedIndexRef.current) {
+        focusedIndexRef.current = next;
+        onFocusIndex(next);
+      }
       navTargetRef.current = next;
-      onFocusIndex(next);
       centerOn(next, duration);
       slotsRef.current[next]
         ?.querySelector("a")
@@ -424,9 +448,31 @@ function DeskRail({
       rail.scrollLeft += delta;
     };
 
+    const onPointerDown = (event: PointerEvent) => {
+      if (!event.isPrimary) return;
+      pointerSelectionRef.current = null;
+      const slot = (event.target as Element).closest<HTMLElement>(
+        "[data-slot]",
+      );
+      if (!slot) return;
+      const index = Number(slot.dataset.slot);
+      if (Number.isNaN(index)) return;
+      // Browser focus may centre this card before the click is dispatched.
+      pointerSelectionRef.current = { index, nearest: nearestCardIndex() };
+    };
+    const onPointerCancel = () => {
+      pointerSelectionRef.current = null;
+    };
+
     rail.addEventListener("wheel", onWheel, { passive: false });
-    return () => rail.removeEventListener("wheel", onWheel);
-  }, []);
+    rail.addEventListener("pointerdown", onPointerDown, { passive: true });
+    rail.addEventListener("pointercancel", onPointerCancel, { passive: true });
+    return () => {
+      rail.removeEventListener("wheel", onWheel);
+      rail.removeEventListener("pointerdown", onPointerDown);
+      rail.removeEventListener("pointercancel", onPointerCancel);
+    };
+  }, [nearestCardIndex]);
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLUListElement>) => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
@@ -472,51 +518,38 @@ function DeskRail({
     centerOn(index);
   };
 
-  /**
-   * Whether a card is the centred one.
-   *
-   * This has to be measured live, and from rects rather than the cached
-   * centres: a slot's margins are derived from how far off-centre it is, so
-   * the cached values are stale the moment focus changes. Measuring against
-   * them left a card that had just been centred tens of pixels from its own
-   * target, and no click ever opened it.
-   *
-   * The tolerance absorbs the sub-pixel residue of the settle loop, not any
-   * real off-centredness, which is worth tens of pixels.
-   */
-  const isCentred = useCallback((index: number, tolerance = 2) => {
-    const rail = railRef.current;
-    const slot = slotsRef.current[index];
-    if (!rail || !slot) return false;
-    const railRect = rail.getBoundingClientRect();
-    const rect = slot.getBoundingClientRect();
-    const viewCentre = railRect.left + railRect.width / 2;
-    return Math.abs(rect.left + rect.width / 2 - viewCentre) <= tolerance;
-  }, []);
-
   const handleSelect = useCallback(
     (index: number, event: React.MouseEvent<HTMLAnchorElement>) => {
-      // AGENTS 8.1: clicking a card that is not focused focuses it; only the
-      // focused card opens. `focusedIndex` cannot express that here, because
-      // mousedown focuses the card under the pointer before the click arrives
-      // and the rail's focus handler promotes it in between — so by click time
-      // every card is already "focused". Being centred is the same idea without
-      // that race, and it is what the reader sees: the card in the middle.
-      if (!isCentred(index)) {
+      const press = pointerSelectionRef.current;
+      pointerSelectionRef.current = null;
+      if (
+        event.button !== 0 ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey
+      ) {
+        return;
+      }
+      const nearest =
+        press && press.index === index && event.detail > 0
+          ? press.nearest
+          : nearestCardIndex();
+      if (index !== nearest) {
         event.preventDefault();
         moveTo(index);
         return;
       }
 
+      moveTo(index);
       if (items[index].kind === "article") {
         // Open as a sheet rather than navigating to the same article route.
         event.preventDefault();
         onOpenArticle(items[index]);
       }
-      // The centred About card is left to follow its link: it is a real page
-      // and there is no sheet to prefer over it.
+      // About follows its real link once it is the nearest card.
     },
-    [isCentred, items, moveTo, onOpenArticle],
+    [nearestCardIndex, items, moveTo, onOpenArticle],
   );
 
   return (

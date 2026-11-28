@@ -76,7 +76,7 @@ function DeskRail({
   const navTargetRef = useRef<number | null>(null);
   const pointerSelectionRef = useRef<{
     index: number;
-    nearest: number;
+    fullyVisible: boolean;
   } | null>(null);
 
   /**
@@ -93,25 +93,24 @@ function DeskRail({
     return centre - rail.clientWidth / 2;
   }, []);
 
-  const nearestCardIndex = useCallback(() => {
+  const isCardFullyVisible = useCallback((index: number) => {
     const rail = railRef.current;
-    if (!rail) return focusedIndexRef.current;
+    const card = slotsRef.current[index]?.querySelector(".desk-card");
+    if (!rail || !card) return false;
     const bounds = rail.getBoundingClientRect();
-    const centre = bounds.left + bounds.width / 2;
-    let nearest = focusedIndexRef.current;
-    let distance = Infinity;
-    for (let index = 0; index < slotsRef.current.length; index++) {
-      const slot = slotsRef.current[index];
-      if (!slot) continue;
-      const card = slot.querySelector(".desk-card") ?? slot;
-      const box = card.getBoundingClientRect();
-      const nextDistance = Math.abs(box.left + box.width / 2 - centre);
-      if (nextDistance < distance) {
-        nearest = index;
-        distance = nextDistance;
-      }
-    }
-    return nearest;
+    const box = card.getBoundingClientRect();
+    const left = bounds.left + rail.clientLeft;
+    const top = bounds.top + rail.clientTop;
+    return (
+      box.left >= Math.max(0, left) &&
+      box.right <=
+        Math.min(
+          document.documentElement.clientWidth,
+          left + rail.clientWidth,
+        ) &&
+      box.top >= Math.max(0, top) &&
+      box.bottom <= Math.min(window.innerHeight, top + rail.clientHeight)
+    );
   }, []);
 
   /**
@@ -458,7 +457,10 @@ function DeskRail({
       const index = Number(slot.dataset.slot);
       if (Number.isNaN(index)) return;
       // Browser focus may centre this card before the click is dispatched.
-      pointerSelectionRef.current = { index, nearest: nearestCardIndex() };
+      pointerSelectionRef.current = {
+        index,
+        fullyVisible: isCardFullyVisible(index),
+      };
     };
     const onPointerCancel = () => {
       pointerSelectionRef.current = null;
@@ -472,7 +474,7 @@ function DeskRail({
       rail.removeEventListener("pointerdown", onPointerDown);
       rail.removeEventListener("pointercancel", onPointerCancel);
     };
-  }, [nearestCardIndex]);
+  }, [isCardFullyVisible]);
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLUListElement>) => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
@@ -531,11 +533,11 @@ function DeskRail({
       ) {
         return;
       }
-      const nearest =
+      const fullyVisible =
         press && press.index === index && event.detail > 0
-          ? press.nearest
-          : nearestCardIndex();
-      if (index !== nearest) {
+          ? press.fullyVisible
+          : isCardFullyVisible(index);
+      if (!fullyVisible) {
         event.preventDefault();
         moveTo(index);
         return;
@@ -547,9 +549,9 @@ function DeskRail({
         event.preventDefault();
         onOpenArticle(items[index]);
       }
-      // About follows its real link once it is the nearest card.
+      // A fully visible About card follows its real link.
     },
-    [nearestCardIndex, items, moveTo, onOpenArticle],
+    [isCardFullyVisible, items, moveTo, onOpenArticle],
   );
 
   return (

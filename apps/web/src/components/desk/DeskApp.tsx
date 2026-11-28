@@ -313,6 +313,7 @@ export default function DeskApp({
           focusedIndex={focusedIndex}
           onFocusIndex={setFocusedIndex}
           onOpenArticle={handleOpenArticle}
+          opening={mode.type === "opening"}
           expandedLayoutId={
             mode.type === "article" ? cardLayoutId(mode) : undefined
           }

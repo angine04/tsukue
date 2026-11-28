@@ -108,14 +108,18 @@ test("one click opens a fully visible card even when another card is nearest", a
 });
 
 test.describe("clipped cards", () => {
-  test.use({ viewport: { width: 600, height: 800 } });
+  // Keep this pointer-clipping case independent of native touch snapping.
+  test.use({ viewport: { width: 800, height: 800 } });
 
   test("a clipped card only centres, even if focus reveals it before release", async ({
     page,
   }) => {
     const card = page.locator('.desk-card[data-kind="article"]').first();
     const href = await card.getAttribute("href");
-    await page.mouse.wheel(65, 0);
+    const toClip = await card.evaluate(
+      (element) => Math.max(0, element.getBoundingClientRect().left) + 24,
+    );
+    await page.mouse.wheel(toClip, 0);
     await expect
       .poll(() =>
         card.evaluate((element) => element.getBoundingClientRect().left),

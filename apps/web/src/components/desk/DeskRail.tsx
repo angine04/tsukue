@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { useI18n } from "../../hooks/useI18n";
 import { cardLayoutId, type DeskItem } from "../../lib/cards";
 import DeskCard from "./DeskCard";
@@ -45,6 +45,8 @@ interface DeskRailProps {
   focusedIndex: number;
   onFocusIndex: (index: number) => void;
   onOpenArticle: (item: DeskItem) => void;
+  /** The requested sheet holds focus while its HTML is still loading. */
+  opening?: boolean;
   /** Layout id of the open sheet, so its card can step out of the document. */
   expandedLayoutId?: string;
 }
@@ -55,6 +57,7 @@ function DeskRail({
   focusedIndex,
   onFocusIndex,
   onOpenArticle,
+  opening = false,
   expandedLayoutId,
 }: DeskRailProps) {
   const { t } = useI18n(lang);
@@ -78,6 +81,16 @@ function DeskRail({
     index: number;
     fullyVisible: boolean;
   } | null>(null);
+  const openingRef = useRef(opening);
+  const previousExpandedLayoutIdRef = useRef(expandedLayoutId);
+
+  useLayoutEffect(() => {
+    openingRef.current = opening;
+    if (opening && navFrameRef.current) {
+      cancelAnimationFrame(navFrameRef.current);
+      navFrameRef.current = 0;
+    }
+  }, [opening]);
 
   /**
    * `settleOn` runs from an animation callback and needs the latest geometry
@@ -337,10 +350,12 @@ function DeskRail({
       }
     }
 
-    // While a move is animating, the position still belongs to the card being
-    // left, so deriving focus from it would revert to the old card and cancel
-    // the move's own intent. The move is authoritative until it lands.
-    if (!navFrameRef.current && nearest !== focusedIndex) {
+    // A requested article owns focus while loading and while its rail move runs.
+    if (
+      !openingRef.current &&
+      !navFrameRef.current &&
+      nearest !== focusedIndex
+    ) {
       focusedIndexRef.current = nearest;
       onFocusIndex(nearest);
     }
@@ -349,6 +364,27 @@ function DeskRail({
   useEffect(() => {
     updateRailGeometryRef.current = updateRailGeometry;
   }, [updateRailGeometry]);
+
+  useLayoutEffect(() => {
+    remeasure();
+    if (
+      expandedLayoutId &&
+      expandedLayoutId !== previousExpandedLayoutIdRef.current
+    ) {
+      const index = items.findIndex(
+        (item) =>
+          item.kind === "article" && cardLayoutId(item) === expandedLayoutId,
+      );
+      if (index >= 0) {
+        focusedIndexRef.current = index;
+        navTargetRef.current = index;
+        // Start with the shared-layout sheet, not before its HTML is available.
+        centerOn(index);
+      }
+    }
+    previousExpandedLayoutIdRef.current = expandedLayoutId;
+    updateRailGeometryRef.current?.();
+  }, [expandedLayoutId, remeasure, centerOn, items]);
 
   const handleScroll = useCallback(() => {
     if (frameRef.current) return;
@@ -511,6 +547,9 @@ function DeskRail({
     if (!slot) return;
     const index = Number(slot.dataset.slot);
     if (Number.isNaN(index)) return;
+    const press = pointerSelectionRef.current;
+    // Pointer focus precedes click; a readable card will open, not just navigate.
+    if (press?.index === index && press.fullyVisible) return;
     // A move focuses its own destination; that is not a new request to honour.
     if (navFrameRef.current && index === navTargetRef.current) return;
     if (index !== focusedIndexRef.current) {
@@ -543,15 +582,33 @@ function DeskRail({
         return;
       }
 
-      moveTo(index);
       if (items[index].kind === "article") {
         // Open as a sheet rather than navigating to the same article route.
         event.preventDefault();
+        if (navFrameRef.current) {
+          cancelAnimationFrame(navFrameRef.current);
+          navFrameRef.current = 0;
+        }
+        if (index !== focusedIndexRef.current) {
+          focusedIndexRef.current = index;
+          onFocusIndex(index);
+        }
+        if (document.activeElement !== event.currentTarget) {
+          // Virtual activation must focus the origin without starting a rail move.
+          pointerSelectionRef.current = { index, fullyVisible: true };
+          try {
+            event.currentTarget.focus({ preventScroll: true });
+          } finally {
+            pointerSelectionRef.current = null;
+          }
+        }
         onOpenArticle(items[index]);
+      } else {
+        moveTo(index);
       }
       // A fully visible About card follows its real link.
     },
-    [isCardFullyVisible, items, moveTo, onOpenArticle],
+    [isCardFullyVisible, items, moveTo, onFocusIndex, onOpenArticle],
   );
 
   return (
@@ -559,6 +616,7 @@ function DeskRail({
       <ul
         className="desk-rail"
         ref={railRef}
+        aria-busy={opening || undefined}
         onScroll={handleScroll}
         onKeyDown={handleKeyDown}
         onFocus={handleFocus}

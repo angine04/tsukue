@@ -1,4 +1,4 @@
-import { newsletterPath } from "@tsukue/config";
+import { DEFAULT_ROUTE_CONFIG, newsletterPath } from "@tsukue/config";
 import { useI18n } from "../../hooks/useI18n";
 import NameCard from "./NameCard";
 
@@ -10,7 +10,9 @@ interface AboutCardProps {
  * The About sheet. Rendered both from the desk and directly at the About
  * route, so it carries no interactivity and needs no hydration.
  */
-export default function AboutCard({ lang = "en" }: AboutCardProps) {
+export default function AboutCard({
+  lang = DEFAULT_ROUTE_CONFIG.defaultLang,
+}: AboutCardProps) {
   const { t } = useI18n(lang);
 
   return (

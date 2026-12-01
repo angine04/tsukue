@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { tokenizeCommentLines } from "@tsukue/api/render";
-import { DEFAULT_LANG, formatDate, postPath } from "@tsukue/config";
+import { DEFAULT_ROUTE_CONFIG, formatDate, postPath } from "@tsukue/config";
 import type { UIKey } from "@tsukue/config";
 import { useI18n } from "../../hooks/useI18n";
 import NewsletterPanel from "./NewsletterPanel";
@@ -201,7 +201,10 @@ function CommentBody({ body }: { body: string }) {
  * moderator to a 404 for every article that is not in the default language.
  */
 function articlePath(comment: AdminComment): string {
-  return postPath({ slug: comment.slug, lang: comment.lang ?? DEFAULT_LANG });
+  return postPath({
+    slug: comment.slug,
+    lang: comment.lang ?? DEFAULT_ROUTE_CONFIG.defaultLang,
+  });
 }
 
 interface AdminDashboardProps {
@@ -211,7 +214,9 @@ interface AdminDashboardProps {
 /** Where a developer can stash a token for a deployment without Access. */
 const TOKEN_KEY = "adminToken";
 
-export default function AdminDashboard({ lang = "en" }: AdminDashboardProps) {
+export default function AdminDashboard({
+  lang = DEFAULT_ROUTE_CONFIG.defaultLang,
+}: AdminDashboardProps) {
   const { t, tFormat } = useI18n(lang);
   /**
    * Authentication is Cloudflare Access, which the browser already carries as a

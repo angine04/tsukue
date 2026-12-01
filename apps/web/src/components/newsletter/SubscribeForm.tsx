@@ -1,3 +1,4 @@
+import { DEFAULT_ROUTE_CONFIG } from "@tsukue/config";
 import { useState } from "react";
 import { useI18n } from "../../hooks/useI18n";
 import { useTurnstile } from "../../hooks/useTurnstile";
@@ -11,7 +12,7 @@ interface SubscribeFormProps {
 type Status = "idle" | "sending" | "pending" | "error";
 
 export default function SubscribeForm({
-  lang = "en",
+  lang = DEFAULT_ROUTE_CONFIG.defaultLang,
   siteKey,
 }: SubscribeFormProps) {
   const { t } = useI18n(lang);

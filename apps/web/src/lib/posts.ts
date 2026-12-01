@@ -20,8 +20,8 @@ export { absoluteUrl, buildAlternates, type AlternateLink } from "./alternates";
 export type PostEntry = CollectionEntry<"posts">;
 
 /**
- * Every published post, newest first. Drafts are dropped from production
- * builds and kept in dev so they can be previewed.
+ * Published posts, newest first. Production excludes draft entries before
+ * validation; development keeps them available for preview.
  */
 export async function loadPosts(): Promise<PostEntry[]> {
   const includeDrafts = !import.meta.env.PROD;
@@ -30,7 +30,7 @@ export async function loadPosts(): Promise<PostEntry[]> {
     ({ data }) => includeDrafts || !data.draft,
   );
 
-  const issues = findContentIssues(entries, { includeDrafts });
+  const issues = findContentIssues(entries);
   if (issues.length > 0) {
     const detail = issues
       .map((issue) => `  - ${issue.id}: ${issue.message}`)
@@ -156,14 +156,18 @@ export function listContentRoutes(
 }
 
 /**
- * Languages that are both locale-prefixed and actually have posts. A localized
- * home with nothing on it would be a thin page, so one is only built once the
- * language has content.
+ * Languages with a locale-prefixed home and real content. In prefixed-all
+ * mode the configured default home is always generated because `/` points to
+ * it, even when that language currently has no posts.
  */
 export function listLocalizedLangs(entries: readonly PostEntry[]): string[] {
   const langsWithPosts = new Set(entries.map((entry) => entry.data.lang));
   return SUPPORTED_LANGS.filter(
-    (lang) => localeSegments(lang).length > 0 && langsWithPosts.has(lang),
+    (lang) =>
+      localeSegments(lang).length > 0 &&
+      (langsWithPosts.has(lang) ||
+        (DEFAULT_ROUTE_CONFIG.localeMode === "prefixed-all" &&
+          lang === DEFAULT_ROUTE_CONFIG.defaultLang)),
   );
 }
 

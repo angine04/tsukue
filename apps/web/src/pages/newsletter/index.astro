@@ -1,10 +1,16 @@
 ---
-import { SITE_DESCRIPTION, homePath, newsletterPath, ui } from "@tsukue/config";
+import {
+  DEFAULT_ROUTE_CONFIG,
+  SITE_DESCRIPTION,
+  homePath,
+  newsletterPath,
+  ui,
+} from "@tsukue/config";
 import SubscribeForm from "../../components/newsletter/SubscribeForm";
 import Layout from "../../layouts/Layout.astro";
 import { absoluteUrl } from "../../lib/posts";
 
-const lang = "en";
+const lang = DEFAULT_ROUTE_CONFIG.defaultLang;
 const title = ui("newsletter.title", lang);
 
 // Public by design, so it is baked into the page rather than fetched. Empty

@@ -3,6 +3,7 @@ import {
   DEFAULT_ROUTE_CONFIG,
   SITE_DESCRIPTION,
   SITE_NAME,
+  homePath,
   postSegments,
 } from "@tsukue/config";
 import { absoluteUrl, loadPosts, toPostMeta } from "../lib/posts";
@@ -38,7 +39,7 @@ export const GET: APIRoute = async () => {
     '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">',
     "  <channel>",
     `    <title>${escapeXml(SITE_NAME)}</title>`,
-    `    <link>${escapeXml(absoluteUrl("/"))}</link>`,
+    `    <link>${escapeXml(absoluteUrl(homePath(DEFAULT_ROUTE_CONFIG.defaultLang)))}</link>`,
     `    <description>${escapeXml(SITE_DESCRIPTION)}</description>`,
     `    <language>${DEFAULT_ROUTE_CONFIG.defaultLang}</language>`,
     `    <atom:link href="${escapeXml(absoluteUrl(FEED_PATH))}" rel="self" type="application/rss+xml" />`,

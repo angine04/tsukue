@@ -95,6 +95,29 @@ describe("aboutPath and homePath", () => {
     expect(aboutPath("ja")).toBe("/ja/about");
     expect(homePath("ja")).toBe("/ja");
   });
+
+  it("uses the configured default language in prefixed-all mode", () => {
+    const japaneseDefault = {
+      ...DEFAULT_ROUTE_CONFIG,
+      localeMode: "prefixed-all" as const,
+      defaultLang: "ja",
+    };
+
+    expect(homePath(undefined, japaneseDefault)).toBe("/ja");
+    expect(homePath("en", japaneseDefault)).toBe("/en");
+  });
+
+  it("keeps the configured default home flat in prefixed-non-default mode", () => {
+    const japaneseDefault = {
+      ...DEFAULT_ROUTE_CONFIG,
+      localeMode: "prefixed-non-default" as const,
+      defaultLang: "ja",
+    };
+
+    expect(homePath(undefined, japaneseDefault)).toBe("/");
+    expect(homePath("ja", japaneseDefault)).toBe("/");
+    expect(homePath("en", japaneseDefault)).toBe("/en");
+  });
 });
 
 describe("validateSlug", () => {

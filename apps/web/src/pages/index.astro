@@ -1,23 +1,49 @@
 ---
-import { SITE_DESCRIPTION } from "@tsukue/config";
+import {
+  DEFAULT_ROUTE_CONFIG,
+  SITE_DESCRIPTION,
+  homePath,
+  ui,
+} from "@tsukue/config";
 import DeskApp from "../components/desk/DeskApp";
 import Layout from "../layouts/Layout.astro";
 import { absoluteUrl, buildDeskItems, loadPosts } from "../lib/posts";
 
-const lang = "en";
-const entries = await loadPosts();
-const items = buildDeskItems(entries, lang);
+const lang = DEFAULT_ROUTE_CONFIG.defaultLang;
+const canonicalPath = homePath(lang);
+const redirect = DEFAULT_ROUTE_CONFIG.localeMode === "prefixed-all";
+const entries = redirect ? [] : await loadPosts();
+const items = redirect ? [] : buildDeskItems(entries, lang);
 
 // Public by design, so it is baked into the page rather than fetched. Empty
 // means the comment form is replaced by a notice.
 const turnstileSiteKey = import.meta.env.PUBLIC_TURNSTILE_SITE_KEY ?? "";
 ---
 
-<Layout description={SITE_DESCRIPTION} lang={lang} canonical={absoluteUrl("/")}>
-  <DeskApp
-    client:load
-    items={items}
-    lang={lang}
-    turnstileSiteKey={turnstileSiteKey}
-  />
-</Layout>
+{
+  redirect ? (
+    <Layout
+      description={SITE_DESCRIPTION}
+      lang={lang}
+      canonical={absoluteUrl(canonicalPath)}
+      redirectTo={canonicalPath}
+    >
+      <main>
+        <a href={canonicalPath}>{ui("nav.home", lang)}</a>
+      </main>
+    </Layout>
+  ) : (
+    <Layout
+      description={SITE_DESCRIPTION}
+      lang={lang}
+      canonical={absoluteUrl(canonicalPath)}
+    >
+      <DeskApp
+        client:load
+        items={items}
+        lang={lang}
+        turnstileSiteKey={turnstileSiteKey}
+      />
+    </Layout>
+  )
+}

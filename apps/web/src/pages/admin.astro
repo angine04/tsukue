@@ -1,6 +1,9 @@
 ---
+import { DEFAULT_ROUTE_CONFIG, ui } from "@tsukue/config";
 import Layout from "../layouts/Layout.astro";
 import AdminDashboard from "../components/admin/AdminDashboard";
+
+const lang = DEFAULT_ROUTE_CONFIG.defaultLang;
 ---
 
 {
@@ -14,6 +17,6 @@ import AdminDashboard from "../components/admin/AdminDashboard";
   Access should be the thing keeping people out rather than obscurity.
 */
 }
-<Layout title="Admin" description="Comment moderation" lang="en" noindex>
-  <AdminDashboard client:load lang="en" />
+<Layout title={ui("admin.title", lang)} lang={lang} noindex>
+  <AdminDashboard client:load lang={lang} />
 </Layout>

@@ -23,7 +23,7 @@ A tactile, editorial blog template built with Astro, React, and Hono. Designed t
 - **Newsletter** — Double opt-in requires an explicit confirmation form submission, not an email scanner's GET. Authenticated campaigns snapshot recipients atomically and continue in bounded batches, with persisted delivery outcomes
 - **Reply Notifications** — Published author replies can notify the selected reader, with thread and all-mail unsubscribe links. Newsletter and notification delivery are implemented but **disabled on the live demo and Preview**
 - **SEO** — Canonical URLs, `hreflang` alternates, RSS, sitemap, and robots.txt
-- **Build-Time Content Validation** — Reserved slugs, conflicting routes, duplicate translation pairs, unsupported language tags, and drafts fail the build
+- **Build-Time Content Validation** — Reserved slugs, generated-route collisions, duplicate translation pairs, and unsupported language tags fail the build. Drafts are available in development and excluded from production output.
 - **CSS-Only Textures** — Paper grain and wood grain drawn with gradients; the site requests no texture images
 - **Reduced Motion** — Desk scatter and sheet transitions respect `prefers-reduced-motion`
 
@@ -134,10 +134,10 @@ card:
 Your article content here.
 ```
 
-Everything except the `card` block is required. The schema is strict, so an
-unrecognised key fails the build rather than being ignored — a typo in
-`translationKey` or `card.color` is an error, not a silently defaulted card.
-The file must also live at `src/content/posts/<lang>/<slug>.mdx`.
+`title`, `description`, `date`, `lang`, `translationKey`, and `slug` are required.
+`draft` defaults to `false`, `tags` defaults to an empty list, and `updated`,
+`card`, and translation metadata are optional. Unknown frontmatter keys fail
+validation. The file must live at `src/content/posts/<lang>/<slug>.mdx`.
 
 ### 4. Run locally
 
@@ -214,6 +214,12 @@ The template supports configurable article URLs:
 - **Prefixed**: `/posts/on-slowness`
 
 Edit `packages/config/src/routes.ts` to change the default.
+
+`DEFAULT_ROUTE_CONFIG.defaultLang` also selects the default home, system-page
+language, and RSS language. With `localeMode: "prefixed-all"`, `/` redirects to
+that language's home rather than rendering a duplicate desk. Validation checks
+the complete generated routes, including localized homes: an English flat slug
+`ko` cannot replace the Korean home route.
 
 ### Languages
 

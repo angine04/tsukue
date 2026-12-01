@@ -23,10 +23,8 @@ function post(
   };
 }
 
-const messages = (
-  posts: ValidatablePost[],
-  options?: { includeDrafts?: boolean },
-) => findContentIssues(posts, options).map((issue) => issue.message);
+const messages = (posts: ValidatablePost[]) =>
+  findContentIssues(posts).map((issue) => issue.message);
 
 describe("findContentIssues", () => {
   it("accepts a clean translated pair", () => {
@@ -86,10 +84,19 @@ describe("findContentIssues", () => {
     expect(issues[0]).toMatch(/Rename the file/);
   });
 
-  it("rejects a draft in a production build but allows it in dev", () => {
-    expect(messages([post({ draft: true })])).toHaveLength(1);
-    expect(messages([post({ draft: true })], { includeDrafts: true })).toEqual(
-      [],
+  it("does not reject an otherwise valid draft entry", () => {
+    expect(messages([post({ draft: true })])).toEqual([]);
+  });
+
+  it("rejects an article route that collides with a localized home", () => {
+    const issues = messages([
+      post({ slug: "ko", translationKey: "english-ko" }),
+      post({ slug: "greeting", lang: "ko", translationKey: "korean-greeting" }),
+    ]);
+
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatch(
+      /Route "\/ko" collides with the generated ko home/,
     );
   });
 

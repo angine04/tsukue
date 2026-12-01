@@ -1,8 +1,8 @@
 ---
-import { homePath, ui } from "@tsukue/config";
+import { DEFAULT_ROUTE_CONFIG, homePath, ui } from "@tsukue/config";
 import Layout from "../../layouts/Layout.astro";
 
-const lang = "en";
+const lang = DEFAULT_ROUTE_CONFIG.defaultLang;
 const title = ui("comment.invalid.title", lang);
 ---
 

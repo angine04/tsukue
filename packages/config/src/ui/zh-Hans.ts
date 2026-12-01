@@ -14,6 +14,43 @@ export const zhHans: UIDictionary = {
   "desk.scrollRight": "向右滚动",
   "desk.clickToRead": "点击卡片阅读",
   "desk.focusedCard": "当前卡片",
+  "lightingLab.eyebrow": "书桌光线研究 · 01",
+  "lightingLab.title": "一张书桌，四种光",
+  "lightingLab.intro": "同一张书桌、同一批文章，在四种光线下呈现。",
+  "lightingLab.original": "原始光线",
+  "lightingLab.window": "窗边日光",
+  "lightingLab.afternoon": "午后斜阳",
+  "lightingLab.lamp": "阅读灯",
+  "lightingLab.original.copy": "切换前的基础光照，保留用于与当前窗光方案对照。",
+  "lightingLab.window.copy":
+    "同一方向漫入的柔和窗光，明暗自然过渡，纸张保持哑光。",
+  "lightingLab.afternoon.copy": "低垂的琥珀色阳光，在桌面投下悠长的窗影。",
+  "lightingLab.lamp.copy": "温暖的光落在纸页上，周围的房间渐渐安静下来。",
+  "lightingLab.compareOriginal": "与原始光线对比",
+  "lightingLab.returnToCandidate": "返回所选光线",
+  "lightingLab.selected": "当前光线",
+  "lightingLab.home": "返回书桌",
+  "lightingLab.cssFallback": "CSS 光线效果",
+
+  "reboundLab.eyebrow": "书桌动效研究 · 02",
+  "reboundLab.title": "边缘弹簧阻力对比",
+  "reboundLab.intro":
+    "手动横滑，或回放同一手势。弹簧反向加速度为 −kx：越界越远，拉力越大。三档均采用临界阻尼，不来回振荡。",
+  "reboundLab.free": "对照 · 无阻力",
+  "reboundLab.free.copy":
+    "无阻力对照：离屏后也继续等量跟随，输入和惯性结束后才柔和滑回。",
+  "reboundLab.soft": "A · 软弹簧",
+  "reboundLab.soft.copy": "越界行程更长，回拉柔和，收回较慢。",
+  "reboundLab.medium": "B · 中等弹簧",
+  "reboundLab.medium.copy": "回拉更明显，行程和回位速度折中。",
+  "reboundLab.firm": "C · 硬弹簧",
+  "reboundLab.firm.copy": "回拉更强，越界行程更短，收回更快。",
+  "reboundLab.selected": "边缘弹性强度",
+  "reboundLab.replay": "回放相同手势",
+  "reboundLab.replayHint":
+    "首页已采用 B（k=64）。三档只改变 k，阻尼比固定为 1，质量归一为 1。回放相同的 400px 手动输入和 240px 减速惯性；手动操作可打断。",
+  "reboundLab.reducedMotion":
+    "已启用减少动态效果：关闭视觉回弹和手势回放，导航仍可正常使用。",
 
   "article.back": "返回",
   "article.share": "分享",

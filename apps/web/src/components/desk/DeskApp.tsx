@@ -17,11 +17,15 @@ import Comments from "../comments/Comments";
 import DeskHeader from "./DeskHeader";
 import DeskRail, { type DeskRailGeometryListener } from "./DeskRail";
 import Sheet from "./Sheet";
+import type { RailEdgeSpring } from "./useRailRebound";
 import {
   createDeskLightingGeometry,
   type DeskLightingGeometryBinding,
 } from "./lighting/geometry";
-import type { DeskLightingController } from "./lighting/shader";
+import type {
+  mountDeskLighting,
+  DeskLightingController,
+} from "./lighting/shader";
 import { mountWindowLighting } from "./lighting/candidates";
 
 type OpenSheetMode =
@@ -52,6 +56,12 @@ interface DeskAppProps {
    * form is replaced by a notice rather than a form that cannot submit.
    */
   turnstileSiteKey?: string;
+  /** Isolated design previews can change lighting without replacing the desk. */
+  lightingRenderer?: typeof mountDeskLighting;
+  /** Isolated spring previews leave the production gesture behavior unchanged. */
+  edgeSpring?: RailEdgeSpring;
+  /** Return to an embedded desk's route rather than the site's homepage. */
+  deskPath?: string;
 }
 
 /** The server-rendered sheet a content route ships for readers without JS. */
@@ -145,9 +155,12 @@ export default function DeskApp({
   lang = DEFAULT_ROUTE_CONFIG.defaultLang,
   initialSheet,
   turnstileSiteKey = "",
+  lightingRenderer = mountWindowLighting,
+  edgeSpring,
+  deskPath,
 }: DeskAppProps) {
   const { t } = useI18n(lang);
-  const deskHref = homePath(lang);
+  const deskHref = deskPath ?? homePath(lang);
 
   // Landing on a sheet starts focused on the card it belongs to, so the rail is
   // already where the sheet is rather than sliding there once it appears.
@@ -227,7 +240,7 @@ export default function DeskApp({
       binding.update(rail, centres, nearest, true);
       binding.update(rail, centres, nearest, false);
     }
-    const lighting = mountWindowLighting(canvas, stage, binding.geometry);
+    const lighting = lightingRenderer(canvas, stage, binding.geometry);
     lightingRef.current = lighting;
     const syncDialogState = () => {
       dialogOpenRef.current = !!stage.querySelector("dialog[open]");
@@ -248,7 +261,7 @@ export default function DeskApp({
       if (lightingRef.current === lighting) lightingRef.current = null;
       geometryRef.current = null;
     };
-  }, [items.length, syncLightingPause]);
+  }, [items.length, lightingRenderer, syncLightingPause]);
 
   const cancelPending = useCallback(() => {
     pendingRequestRef.current?.abort();
@@ -503,6 +516,7 @@ export default function DeskApp({
           onOpenArticle={handleOpenArticle}
           opening={mode.type === "opening"}
           entrance={!initialSheet}
+          edgeSpring={edgeSpring}
           placementResetKey={placementResetKey}
           onPlacementsChange={setHasPlacements}
           expandedLayoutId={

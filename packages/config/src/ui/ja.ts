@@ -14,6 +14,47 @@ export const ja: UIDictionary = {
   "desk.scrollRight": "右にスクロール",
   "desk.clickToRead": "カードをクリックして読む",
   "desk.focusedCard": "現在のカード",
+  "lightingLab.eyebrow": "デスクの光の研究 · 01",
+  "lightingLab.title": "ひとつの机、四つの光",
+  "lightingLab.intro": "同じ机、同じ記事を、四種類の光のもとで見比べます。",
+  "lightingLab.original": "オリジナル",
+  "lightingLab.window": "窓辺の光",
+  "lightingLab.afternoon": "午後の光",
+  "lightingLab.lamp": "読書灯",
+  "lightingLab.original.copy":
+    "以前の基本照明です。採用した窓明かりとの比較用に残しています。",
+  "lightingLab.window.copy":
+    "一方向から広がる柔らかな窓明かり。明暗は自然になじみ、紙はマットな質感を保ちます。",
+  "lightingLab.afternoon.copy":
+    "低い琥珀色の光が、机に長い窓の影を落とします。",
+  "lightingLab.lamp.copy":
+    "ページに温かな光が集まり、部屋の周囲は静かな暗さに包まれます。",
+  "lightingLab.compareOriginal": "オリジナルと比べる",
+  "lightingLab.returnToCandidate": "選んだ光に戻る",
+  "lightingLab.selected": "選択中の光",
+  "lightingLab.home": "デスクに戻る",
+  "lightingLab.cssFallback": "CSS による代替照明",
+
+  "reboundLab.eyebrow": "デスクの動きの研究 · 02",
+  "reboundLab.title": "端のばね抵抗の比較",
+  "reboundLab.intro":
+    "手で横スクロールするか、同じ操作を再生できます。ばねの加速度は −kx で、端から離れるほど引き戻す力が増えます。3種類とも臨界減衰で、往復する揺れはありません。",
+  "reboundLab.free": "比較用 · 抵抗なし",
+  "reboundLab.free.copy":
+    "抵抗なしの比較用です。画面外でも入力に等量で追従し、入力と慣性が終わってから穏やかに戻ります。",
+  "reboundLab.soft": "A · 柔らかいばね",
+  "reboundLab.soft.copy": "移動量が大きく、穏やかな力でゆっくり戻ります。",
+  "reboundLab.medium": "B · 中程度のばね",
+  "reboundLab.medium.copy":
+    "引き戻しが明確で、移動量と戻る速さのバランスを取ります。",
+  "reboundLab.firm": "C · 硬いばね",
+  "reboundLab.firm.copy": "引き戻しが強く、移動量が小さく、速く収まります。",
+  "reboundLab.selected": "端のばねの強さ",
+  "reboundLab.replay": "同じ操作を再生",
+  "reboundLab.replayHint":
+    "ホームページはB（k=64）を採用しています。3種類で変えるのは k だけで、減衰比と正規化質量は1です。400pxの手動入力と240pxの減速する慣性を再生します。手動操作で中断できます。",
+  "reboundLab.reducedMotion":
+    "動きを減らす設定が有効です。視覚的な戻りと操作の再生を無効にしますが、ナビゲーションは使えます。",
 
   "article.back": "戻る",
   "article.share": "共有",

@@ -1,0 +1,20 @@
+---
+import { DEFAULT_ROUTE_CONFIG, ui } from "@tsukue/config";
+import LightingLab from "../../components/desk/LightingLab";
+import Layout from "../../layouts/Layout.astro";
+import { buildDeskItems, loadPosts } from "../../lib/posts";
+
+const lang = DEFAULT_ROUTE_CONFIG.defaultLang;
+const entries = await loadPosts();
+const items = buildDeskItems(entries, lang);
+const turnstileSiteKey = import.meta.env.PUBLIC_TURNSTILE_SITE_KEY ?? "";
+---
+
+<Layout title={ui("lightingLab.title", "zh-Hans")} lang={lang} noindex>
+  <LightingLab
+    client:load
+    items={items}
+    lang={lang}
+    turnstileSiteKey={turnstileSiteKey}
+  />
+</Layout>

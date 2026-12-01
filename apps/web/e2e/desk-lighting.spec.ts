@@ -149,3 +149,33 @@ test("moving paper up the desk does not create an elevated floating shadow", asy
   expect(alpha.near).toBeGreaterThan(0.02);
   expect(alpha.far).toBeLessThan(0.03);
 });
+
+test("switching spring strength while stretched settles both the paper and its shadow", async ({
+  page,
+}) => {
+  await page.goto("/design-lab/rebound/?spring=soft");
+  await page.locator('.desk-rail-wrap[data-desk-entry="complete"]').waitFor();
+  const rail = page.locator(".desk-rail");
+  await page.locator("[data-rebound-replay]").click();
+  await expect
+    .poll(async () => (await rail.boundingBox())!.x)
+    .toBeGreaterThan(16);
+  await page.locator('[data-edge-spring="medium"]').click();
+  await expect.poll(async () => (await rail.boundingBox())!.x).toBe(0);
+  await expect
+    .poll(() =>
+      rail
+        .locator(".desk-card")
+        .first()
+        .evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          const stage = element.closest(".desk-app")!.getBoundingClientRect();
+          const [x, y] = window.deskLightingProbe.center;
+          return Math.max(
+            Math.abs(box.x + box.width / 2 - stage.x - x),
+            Math.abs(box.y + box.height / 2 - stage.y - y),
+          );
+        }),
+    )
+    .toBeLessThan(0.1);
+});

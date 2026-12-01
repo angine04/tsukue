@@ -14,6 +14,49 @@ export const en: UIDictionary = {
   "desk.scrollRight": "Scroll",
   "desk.clickToRead": "Click the card to read",
   "desk.focusedCard": "Focused card",
+  "lightingLab.eyebrow": "DESK STUDY · LIGHT 01",
+  "lightingLab.title": "A room, four ways",
+  "lightingLab.intro":
+    "The same desk and the same pages, under four different sources of light.",
+  "lightingLab.original": "Original",
+  "lightingLab.window": "Window",
+  "lightingLab.afternoon": "Late afternoon",
+  "lightingLab.lamp": "Reading lamp",
+  "lightingLab.original.copy":
+    "The previous baseline lighting, kept for comparison with the selected window light.",
+  "lightingLab.window.copy":
+    "Broad window light from one direction, with a gentle falloff and matte paper.",
+  "lightingLab.afternoon.copy":
+    "Low amber daylight draws a long architectural shadow across the desk.",
+  "lightingLab.lamp.copy":
+    "A warm pool settles over the pages while the room falls quieter around it.",
+  "lightingLab.compareOriginal": "Compare with original",
+  "lightingLab.returnToCandidate": "Return to selected light",
+  "lightingLab.selected": "Selected lighting",
+  "lightingLab.home": "Return to the desk",
+  "lightingLab.cssFallback": "CSS lighting fallback",
+
+  "reboundLab.eyebrow": "DESK STUDY · MOTION 02",
+  "reboundLab.title": "Edge spring resistance",
+  "reboundLab.intro":
+    "Scroll by hand or replay the same gesture. The spring acceleration is −kx: more overscroll means more restoring force. All three springs use critical damping, without oscillation.",
+  "reboundLab.free": "Reference · No resistance",
+  "reboundLab.free.copy":
+    "Unresisted reference: one-to-one overscroll, even offscreen, then a gentle return only after the input and inertia end.",
+  "reboundLab.soft": "A · Soft spring",
+  "reboundLab.soft.copy": "Long travel, gentle pullback and a slower return.",
+  "reboundLab.medium": "B · Medium spring",
+  "reboundLab.medium.copy":
+    "Clearer pullback with moderate travel and return speed.",
+  "reboundLab.firm": "C · Firm spring",
+  "reboundLab.firm.copy":
+    "Strong pullback, shorter travel and faster settling.",
+  "reboundLab.selected": "Edge spring strength",
+  "reboundLab.replay": "Replay the same gesture",
+  "reboundLab.replayHint":
+    "The homepage uses B (k=64). A/B/C vary only k, with damping ratio 1 and normalized mass 1. Replay sends 400px of manual input plus 240px of decelerating inertia. Manual input interrupts replay.",
+  "reboundLab.reducedMotion":
+    "Reduced motion is enabled: visual rebound and gesture replay are disabled. Navigation remains available.",
 
   "article.back": "Back",
   "article.share": "Share",

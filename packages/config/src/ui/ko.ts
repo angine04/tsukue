@@ -14,6 +14,49 @@ export const ko: UIDictionary = {
   "desk.scrollRight": "오른쪽으로 스크롤",
   "desk.clickToRead": "카드를 클릭하여 읽기",
   "desk.focusedCard": "현재 카드",
+  "lightingLab.eyebrow": "책상 조명 연구 · 01",
+  "lightingLab.title": "하나의 책상, 네 가지 빛",
+  "lightingLab.intro":
+    "같은 책상과 같은 글을 네 가지 조명 아래에서 비교합니다.",
+  "lightingLab.original": "기본 조명",
+  "lightingLab.window": "창가의 빛",
+  "lightingLab.afternoon": "늦은 오후 햇살",
+  "lightingLab.lamp": "독서등",
+  "lightingLab.original.copy":
+    "선택한 창빛과 비교할 수 있도록 이전 기본 조명을 유지합니다.",
+  "lightingLab.window.copy":
+    "한 방향에서 퍼지는 부드러운 창빛과 자연스러운 명암, 무광 종이의 질감을 유지합니다.",
+  "lightingLab.afternoon.copy":
+    "낮게 비치는 호박빛 햇살이 책상 위로 긴 창 그림자를 드리웁니다.",
+  "lightingLab.lamp.copy":
+    "페이지 위로 따뜻한 빛이 모이고 주변 공간은 고요하게 어두워집니다.",
+  "lightingLab.compareOriginal": "기본 조명과 비교",
+  "lightingLab.returnToCandidate": "선택한 조명으로 돌아가기",
+  "lightingLab.selected": "선택한 조명",
+  "lightingLab.home": "책상으로 돌아가기",
+  "lightingLab.cssFallback": "CSS 조명 대체 효과",
+
+  "reboundLab.eyebrow": "책상 움직임 연구 · 02",
+  "reboundLab.title": "가장자리 스프링 저항 비교",
+  "reboundLab.intro":
+    "직접 가로로 스크롤하거나 같은 동작을 재생하세요. 스프링 가속도는 −kx로, 경계를 더 멀리 넘을수록 복원력이 커집니다. 세 스프링 모두 임계 감쇠를 사용해 앞뒤로 흔들리지 않습니다.",
+  "reboundLab.free": "대조군 · 저항 없음",
+  "reboundLab.free.copy":
+    "저항 없는 대조군입니다. 화면 밖에서도 입력을 같은 거리로 따라가며 입력과 관성이 끝난 뒤에만 부드럽게 돌아옵니다.",
+  "reboundLab.soft": "A · 부드러운 스프링",
+  "reboundLab.soft.copy": "이동 거리가 길고 부드러운 힘으로 천천히 돌아옵니다.",
+  "reboundLab.medium": "B · 중간 스프링",
+  "reboundLab.medium.copy":
+    "복원력이 더 뚜렷하며 이동 거리와 복귀 속도의 균형을 맞춥니다.",
+  "reboundLab.firm": "C · 단단한 스프링",
+  "reboundLab.firm.copy":
+    "복원력이 강하고 이동 거리가 짧으며 빠르게 안정됩니다.",
+  "reboundLab.selected": "가장자리 스프링 강도",
+  "reboundLab.replay": "같은 동작 재생",
+  "reboundLab.replayHint":
+    "홈페이지는 B(k=64)를 사용합니다. 세 후보는 k만 다르며 감쇠비와 정규화 질량은 1입니다. 수동 입력 400px와 감속하는 관성 240px를 재생합니다. 직접 조작하면 재생이 중단됩니다.",
+  "reboundLab.reducedMotion":
+    "움직임 줄이기가 켜져 있습니다. 시각적 반동과 동작 재생은 비활성화되지만 탐색은 계속 사용할 수 있습니다.",
 
   "article.back": "뒤로",
   "article.share": "공유",

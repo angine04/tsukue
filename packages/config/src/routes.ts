@@ -27,6 +27,7 @@ export const RESERVED_SLUGS = new Set([
   "search",
   "assets",
   "robots.txt",
+  "design-lab",
 ]);
 
 export const DEFAULT_ROUTE_CONFIG: RouteConfig = {

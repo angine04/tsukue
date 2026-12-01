@@ -15,6 +15,40 @@ export interface UIDictionary {
   "desk.scrollRight": string;
   "desk.clickToRead": string;
   "desk.focusedCard": string;
+  // Lighting comparison lab
+  "lightingLab.eyebrow": string;
+  "lightingLab.title": string;
+  "lightingLab.intro": string;
+  "lightingLab.original": string;
+  "lightingLab.window": string;
+  "lightingLab.afternoon": string;
+  "lightingLab.lamp": string;
+  "lightingLab.original.copy": string;
+  "lightingLab.window.copy": string;
+  "lightingLab.afternoon.copy": string;
+  "lightingLab.lamp.copy": string;
+  "lightingLab.compareOriginal": string;
+  "lightingLab.returnToCandidate": string;
+  "lightingLab.selected": string;
+  "lightingLab.home": string;
+  "lightingLab.cssFallback": string;
+
+  // Rebound comparison lab
+  "reboundLab.eyebrow": string;
+  "reboundLab.title": string;
+  "reboundLab.intro": string;
+  "reboundLab.free": string;
+  "reboundLab.free.copy": string;
+  "reboundLab.soft": string;
+  "reboundLab.soft.copy": string;
+  "reboundLab.medium": string;
+  "reboundLab.medium.copy": string;
+  "reboundLab.firm": string;
+  "reboundLab.firm.copy": string;
+  "reboundLab.selected": string;
+  "reboundLab.replay": string;
+  "reboundLab.replayHint": string;
+  "reboundLab.reducedMotion": string;
 
   // Article
   "article.back": string;

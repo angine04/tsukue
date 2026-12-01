@@ -53,7 +53,7 @@ export default function useDeskEntrance({
   useLayoutEffect(() => {
     if (!enabled) return;
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
-    if (media.matches || document.hidden || performance.now() > 1400) {
+    if (media.matches) {
       setPhase("complete");
       return;
     }
@@ -64,6 +64,9 @@ export default function useDeskEntrance({
     const previousInert = body.inert;
     body.inert = true;
     const stops: (() => void)[] = [];
+    const wrap = railRef.current?.parentElement;
+    wrap?.setAttribute("data-desk-entry-ready", "");
+    let started = false;
     let disposed = false;
     let finished = false;
     let timer = 0;
@@ -125,14 +128,23 @@ export default function useDeskEntrance({
     const reduce = () => {
       if (media.matches) finish();
     };
+    const resize = () => {
+      // Mobile viewport setup can resize before the first flight is scheduled.
+      if (started) finish();
+    };
     const hidden = () => {
-      if (document.hidden) finish();
+      if (document.hidden) {
+        if (started) finish();
+        else clearTimeout(timer);
+      } else {
+        schedule();
+      }
     };
     function detach() {
       for (const type of BLOCKED_EVENTS)
         window.removeEventListener(type, discard, true);
       window.removeEventListener("keydown", blockKey, true);
-      window.removeEventListener("resize", finish);
+      window.removeEventListener("resize", resize);
       window.removeEventListener("popstate", finish);
       document.removeEventListener("visibilitychange", hidden);
       media.removeEventListener("change", reduce);
@@ -140,13 +152,12 @@ export default function useDeskEntrance({
     const start = () => {
       if (finished || disposed) return;
       const rail = railRef.current;
-      // Do not replay a late decorative entrance over the static fallback.
-      if (
-        !rail ||
-        media.matches ||
-        document.hidden ||
-        performance.now() > 1400
-      ) {
+      if (media.matches) {
+        finish();
+        return;
+      }
+      if (document.hidden) return;
+      if (!rail) {
         finish();
         return;
       }
@@ -165,6 +176,9 @@ export default function useDeskEntrance({
         finish();
         return;
       }
+      started = true;
+      // Bound a stalled animation, not the time spent downloading the island.
+      deadline = window.setTimeout(finish, 1400);
       let remaining = cards.length;
       const landed = () => {
         remaining -= 1;
@@ -179,6 +193,15 @@ export default function useDeskEntrance({
       publish();
       setPhase("playing");
     };
+    function schedule() {
+      if (finished || disposed || started || document.hidden) return;
+      clearTimeout(timer);
+      // Fonts get a bounded head start; a slow font must not skip the flight.
+      timer = window.setTimeout(
+        start,
+        document.fonts.status === "loaded" ? 140 : 540,
+      );
+    }
 
     for (const type of BLOCKED_EVENTS)
       window.addEventListener(type, discard, { capture: true, passive: false });
@@ -187,21 +210,19 @@ export default function useDeskEntrance({
       passive: false,
     });
     window.addEventListener("keydown", blockKey, true);
-    window.addEventListener("resize", finish);
+    window.addEventListener("resize", resize);
     window.addEventListener("popstate", finish);
     document.addEventListener("visibilitychange", hidden);
     media.addEventListener("change", reduce);
-    // A missing font/animation completion must never leave the page inert.
-    deadline = window.setTimeout(finish, 1400);
-    void document.fonts.ready.then(() => {
-      if (!finished && !disposed) timer = window.setTimeout(start, 140);
-    });
+    schedule();
+    void document.fonts.ready.then(schedule);
     return () => {
       disposed = true;
       finish();
       cancelFrame(publish);
       detach();
       detachWheel();
+      wrap?.removeAttribute("data-desk-entry-ready");
     };
   }, [enabled, railRef, slotsRef, posesRef, onGeometry]);
 

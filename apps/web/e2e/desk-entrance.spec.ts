@@ -16,7 +16,6 @@ async function prepareEntranceClock(page: Page) {
 }
 
 async function loadPendingDesk(page: Page) {
-  // Cold asset startup must not select the intentional slow-load fallback.
   await page.goto("/", { waitUntil: "commit" });
   await expect(page.locator(".desk-card").first()).toHaveCSS("opacity", "0");
   await page.evaluate(() => {
@@ -70,6 +69,37 @@ test("an empty desk receives paper from the right before settling", async ({
   const box = await card.boundingBox();
   expect(box!.x).toBeGreaterThanOrEqual(0);
   expect(box!.x + box!.width).toBeLessThan(1280);
+});
+
+test("a late-hydrating homepage still throws its cards onto the desk", async ({
+  page,
+}) => {
+  await prepareEntranceClock(page);
+  await page.route("**/_astro/DeskApp.*.js", async (route) => {
+    await page.clock.runFor(2200);
+    await route.continue();
+  });
+  await page.goto("/", { waitUntil: "commit" });
+  await page.waitForSelector("astro-island[ssr]", { state: "detached" });
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  await expect(page.locator("body")).toHaveAttribute("inert", "");
+  await expect(page.locator(".desk-card").first()).toHaveCSS("opacity", "0");
+  await page.clock.runFor(160);
+  await expect(page.locator(".desk-rail-wrap")).toHaveAttribute(
+    "data-desk-entry",
+    "playing",
+  );
+  expect(
+    (await page.locator(".desk-card").first().boundingBox())!.x,
+  ).toBeGreaterThan(1280);
+  await page.clock.runFor(1200);
+  await expect(page.locator(".desk-rail-wrap")).toHaveAttribute(
+    "data-desk-entry",
+    "complete",
+  );
+  await expect(page.locator("body")).not.toHaveAttribute("inert", "");
+  await page.locator(".desk-card").first().click();
+  await expect(page.getByRole("dialog")).toBeVisible();
 });
 
 for (const { phase, elapsed } of [

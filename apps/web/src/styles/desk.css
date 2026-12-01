@@ -176,6 +176,16 @@
   .desk-rail-wrap[data-desk-entry="pending"] .desk-dot {
     animation: desk-entry-hit-fallback 1.4s step-end both;
   }
+  /* Once hydrated, readiness owns the gate rather than the SSR timeout. */
+  .desk-rail-wrap[data-desk-entry="pending"][data-desk-entry-ready] .desk-card,
+  .desk-rail-wrap[data-desk-entry="pending"][data-desk-entry-ready]
+    .desk-rail-bottom,
+  .desk:has(.desk-rail-wrap[data-desk-entry="pending"][data-desk-entry-ready])
+    .desk-lighting-canvas {
+    animation: none;
+    /* Motion can retain the static fallback's inline opacity after a slow load. */
+    opacity: 0 !important;
+  }
 
   .desk-rail-wrap[data-desk-entry="playing"] .desk-rail-bottom {
     opacity: 0;

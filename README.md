@@ -27,6 +27,21 @@ A tactile, editorial blog template built with Astro, React, and Hono. Designed t
 - **CSS-Only Textures** — Paper grain and wood grain drawn with gradients; the site requests no texture images
 - **Reduced Motion** — Desk scatter and sheet transitions respect `prefers-reduced-motion`
 
+#### Reading navigation
+
+- The URL selects the article or About sheet. Back and Forward restore either
+  kind; closing a direct landing returns to the localized desk without assuming
+  the preceding browser entry belongs to this site.
+- Closing, traversing history, or choosing another article cancels pending
+  loads. Stale responses cannot reopen a dismissed sheet or redirect the reader.
+- Enhanced navigation also updates the title, description, canonical, language,
+  alternate-language links and social metadata. Article fragments carry
+  `X-Robots-Tag: noindex`; their metadata template is enhancement data, not a
+  second indexed article.
+- Enhanced sheets use a native modal `<dialog>` to make background controls
+  inert. Closing restores focus to the trigger or its remounted card; the paper
+  surface and shared-layout animation remain unchanged.
+
 ### Planned
 
 - **Reader Replies** — The API and schema support replies one level deep and the dashboard publishes the author's; readers have no reply control yet

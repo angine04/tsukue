@@ -1,9 +1,15 @@
 ---
 import { render } from "astro:content";
-import { postPartialSegments } from "@tsukue/config";
+import { postPartialSegments, postPath } from "@tsukue/config";
 import { mdxComponents } from "../../components/mdx";
 import ArticleContent from "../../components/article/ArticleContent.astro";
-import { loadPosts, toPostMeta } from "../../lib/posts";
+import {
+  absoluteUrl,
+  buildAlternates,
+  loadPosts,
+  toPostMeta,
+} from "../../lib/posts";
+import PageHead from "../../components/PageHead.astro";
 
 // Fragments for posts whose language is served unprefixed (`/partials/123`).
 export async function getStaticPaths() {
@@ -12,14 +18,24 @@ export async function getStaticPaths() {
     .filter((entry) => postPartialSegments(entry.data)[0] === "partials")
     .map((entry) => ({
       params: { path: postPartialSegments(entry.data)[1] },
-      props: { entry },
+      props: { entry, alternates: buildAlternates(entry, entries) },
     }));
 }
 
-const { entry } = Astro.props;
+const { entry, alternates } = Astro.props;
 const meta = toPostMeta(entry);
 const Article = (await render(entry)).Content;
 ---
+
+<template data-page-head data-lang={meta.lang}>
+  <PageHead
+    title={meta.title}
+    description={meta.description}
+    canonical={absoluteUrl(postPath(entry.data))}
+    alternates={alternates}
+    ogType="article"
+  />
+</template>
 
 <ArticleContent meta={meta}>
   <Article components={mdxComponents} />

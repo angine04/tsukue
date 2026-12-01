@@ -62,6 +62,7 @@ const turnstileSiteKey = import.meta.env.PUBLIC_TURNSTILE_SITE_KEY ?? "";
       canonical={canonical}
       alternates={alternates}
       ogType="article"
+      deskHomeLang={meta.lang}
     >
       {/*
         The desk and the sheet are the same page whether the reader opened the
@@ -106,6 +107,7 @@ const turnstileSiteKey = import.meta.env.PUBLIC_TURNSTILE_SITE_KEY ?? "";
       description={`${ui("nav.about", lang)} — ${SITE_NAME}`}
       lang={lang}
       canonical={canonical}
+      deskHomeLang={lang}
     >
       {/*
         The About sheet is the same surface as an article's, so the island takes

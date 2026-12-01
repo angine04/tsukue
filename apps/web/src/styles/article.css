@@ -1,16 +1,14 @@
-/*
- * The article sheet: the card opened into a full sheet.
- *
- * This file is now only the material. The article's own type, measure and
- * rhythm live as utilities on the markup in `components/article/ArticleContent.astro`,
- * because they are layout and typography; what stays here is the one thing
- * markup cannot express — a fixed, blurred backdrop with a sheet centred on
- * it. AGENTS 3.2 and 10.1 draw the same line.
- */
+/* Native article sheet backdrop and scroll geometry. */
 
 .article-sheet-overlay {
   position: fixed;
   inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
   z-index: 100;
   background: transparent;
   display: flex;
@@ -18,6 +16,11 @@
   justify-content: center;
   padding: 2rem;
   overflow-y: auto;
+}
+
+/* The full-viewport dialog paints its own animated backdrop. */
+.article-sheet-overlay::backdrop {
+  background: transparent;
 }
 
 .article-sheet-backdrop {

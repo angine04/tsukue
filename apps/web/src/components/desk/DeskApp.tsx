@@ -6,7 +6,11 @@ import {
   useRef,
   useState,
 } from "react";
-import { homePath, postPartialPath } from "@tsukue/config";
+import {
+  DEFAULT_ROUTE_CONFIG,
+  homePath,
+  postPartialPath,
+} from "@tsukue/config";
 import { cardLayoutId, type DeskArticle, type DeskItem } from "../../lib/cards";
 import { useI18n } from "../../hooks/useI18n";
 import Comments from "../comments/Comments";
@@ -14,25 +18,20 @@ import DeskHeader from "./DeskHeader";
 import DeskRail from "./DeskRail";
 import Sheet from "./Sheet";
 
-/**
- * The sheet is the only thing that adds to the desk, so it is the only mode
- * that needs a shape. `opening` exists so the fragment fetch has a state that
- * is neither the desk nor the article: the rail stays live instead of an empty
- * overlay flashing over it. Closing needs no state of its own — the exit
- * animation belongs to AnimatePresence, which runs it when the sheet unmounts.
- */
-type DeskMode =
-  | { type: "desk" }
-  | { type: "opening"; slug: string; lang: string }
+type OpenSheetMode =
   | {
       type: "article";
       slug: string;
       lang: string;
       html: string;
-      /** Presented rather than animated; see Sheet. */
       instant: boolean;
     }
   | { type: "about"; lang: string; html: string; instant: boolean };
+
+type DeskMode =
+  | { type: "desk" }
+  | { type: "opening"; href: string }
+  | OpenSheetMode;
 
 interface DeskAppProps {
   items: DeskItem[];
@@ -52,6 +51,32 @@ interface DeskAppProps {
 /** The server-rendered sheet a content route ships for readers without JS. */
 const FALLBACK_SELECTOR = "[data-sheet-fallback]";
 const SHEET_BODY_SELECTOR = ".sheet-body";
+const PAGE_HEAD_SELECTOR =
+  'title, meta[name="description"], link[rel="canonical"], link[rel="alternate"][hreflang], meta[property^="og:"], meta[name^="twitter:"]';
+
+interface PageHeadSnapshot {
+  lang: string;
+  elements: Element[];
+}
+
+function capturePageHead(root: ParentNode, lang: string): PageHeadSnapshot {
+  const elements = Array.from(root.querySelectorAll(PAGE_HEAD_SELECTOR));
+  if (!elements.some((element) => element.tagName === "TITLE")) {
+    throw new Error("Page metadata is missing its title.");
+  }
+  return { lang, elements };
+}
+
+function applyPageHead(head: PageHeadSnapshot) {
+  document.head
+    .querySelectorAll(PAGE_HEAD_SELECTOR)
+    .forEach((node) => node.remove());
+  document.head.append(
+    ...head.elements.map((element) => element.cloneNode(true)),
+  );
+  document.documentElement.lang = head.lang;
+  document.body.dataset.lang = head.lang;
+}
 
 /**
  * Astro serves these routes from `index.html`, so whether a trailing slash
@@ -63,24 +88,33 @@ function normalisePath(pathname: string): string {
     : pathname;
 }
 
-/**
- * Which article, if any, the current URL names.
- *
- * The URL is the only thing consulted, deliberately. History state looks like
- * the natural place to record "an article is open", but it is not guaranteed
- * to be present or current — a reload, a restored entry or a host that
- * rewrites the path all lose it — and a stale copy of it is worse than none:
- * a close that read it re-opened the article it had just dismissed. The URL
- * cannot disagree with itself.
- */
-function articleAtPath(
+/** The URL selects content; history state only records a safe way to close it. */
+function sheetAtPath(
   items: readonly DeskItem[],
   pathname: string,
-): DeskArticle | undefined {
+): DeskItem | undefined {
   const target = normalisePath(pathname);
-  return items.find(
-    (item): item is DeskArticle =>
-      item.kind === "article" && normalisePath(item.href) === target,
+  return items.find((item) => normalisePath(item.href) === target);
+}
+
+function sheetMode(
+  item: DeskItem,
+  html: string,
+  lang: string,
+  instant: boolean,
+): OpenSheetMode {
+  return item.kind === "article"
+    ? { type: "article", slug: item.slug, lang: item.lang, html, instant }
+    : { type: "about", lang, html, instant };
+}
+
+function hasDeskBackEntry(): boolean {
+  const state: unknown = window.history.state;
+  return (
+    state !== null &&
+    typeof state === "object" &&
+    "deskSheet" in state &&
+    state.deskSheet === true
   );
 }
 
@@ -102,11 +136,12 @@ function articleTitle(
 
 export default function DeskApp({
   items,
-  lang = "en",
+  lang = DEFAULT_ROUTE_CONFIG.defaultLang,
   initialSheet,
   turnstileSiteKey = "",
 }: DeskAppProps) {
   const { t } = useI18n(lang);
+  const deskHref = homePath(lang);
 
   // Landing on a sheet starts focused on the card it belongs to, so the rail is
   // already where the sheet is rather than sliding there once it appears.
@@ -123,170 +158,233 @@ export default function DeskApp({
   });
   const [mode, setMode] = useState<DeskMode>({ type: "desk" });
 
-  /**
-   * True while the current history entry is one this session pushed for an
-   * article. Closing needs to know, because the two cases have opposite
-   * correct answers: with an entry of ours behind us, Back is the collapse;
-   * loaded straight onto the article, there is nothing of ours to back out of
-   * and Back would leave the site.
-   */
-  const pushedArticleRef = useRef(false);
+  const deskRef = useRef<HTMLDivElement>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+  const initialContentRef = useRef<{
+    href: string;
+    html: string;
+    head: PageHeadSnapshot;
+  } | null>(null);
+  const homeHeadRef = useRef<PageHeadSnapshot | null>(null);
+  const closingToDeskRef = useRef(false);
+  const pendingRequestRef = useRef<AbortController | null>(null);
 
-  /**
-   * The sheet shows what the article route already renders at build time, so
-   * the fragment is fetched rather than every post being serialised into the
-   * page. A failed fetch navigates instead of falling back to something
-   * simpler: the destination renders identically, so there is nothing to fall
-   * back *to* and a half-styled copy would only be worse.
-   */
-  const loadArticle = useCallback(async (item: DeskArticle) => {
-    setMode({ type: "opening", slug: item.slug, lang: item.lang });
-
-    try {
-      const response = await fetch(postPartialPath(item));
-      if (!response.ok) {
-        throw new Error(`${response.status} ${response.statusText}`);
-      }
-
-      // Take the article out of the response rather than trusting the whole
-      // body. Production serves a bare fragment, but the dev server injects its
-      // client scripts into every page, and a fragment that carries them would
-      // differ between the two. InnerHTML never executes injected scripts, so
-      // this is about the markup being what it claims, not about safety.
-      const document_ = new DOMParser().parseFromString(
-        await response.text(),
-        "text/html",
-      );
-      const article = document_.querySelector("article");
-      if (!article) {
-        throw new Error(`Partial for ${item.href} contained no <article>.`);
-      }
-
-      setMode({
-        type: "article",
-        slug: item.slug,
-        lang: item.lang,
-        html: article.outerHTML,
-        instant: false,
-      });
-    } catch (error) {
-      console.error(
-        `Could not load ${item.href} as a fragment; navigating instead.`,
-        error,
-      );
-      window.location.assign(item.href);
-    }
+  const cancelPending = useCallback(() => {
+    pendingRequestRef.current?.abort();
+    pendingRequestRef.current = null;
   }, []);
+
+  const loadSheet = useCallback(
+    async (item: DeskItem) => {
+      cancelPending();
+      const target = normalisePath(item.href);
+      const index = items.findIndex(
+        (candidate) => candidate.href === item.href,
+      );
+      if (index >= 0) setFocusedIndex(index);
+      const initial = initialContentRef.current;
+      if (initial && normalisePath(initial.href) === target) {
+        applyPageHead(initial.head);
+        setMode(sheetMode(item, initial.html, lang, true));
+        return;
+      }
+
+      const controller = new AbortController();
+      pendingRequestRef.current = controller;
+      setMode({ type: "opening", href: item.href });
+
+      // Aborting is not enough: a response may already have arrived, or a
+      // traversal may have returned to the same URL with a newer request.
+      const isCurrent = () =>
+        !controller.signal.aborted &&
+        pendingRequestRef.current === controller &&
+        normalisePath(window.location.pathname) === target;
+
+      try {
+        const response = await fetch(
+          item.kind === "article" ? postPartialPath(item) : item.href,
+          { signal: controller.signal },
+        );
+        if (!isCurrent()) return;
+        if (!response.ok) {
+          throw new Error(`Could not fetch ${item.href}: ${response.status}`);
+        }
+
+        const html = await response.text();
+        if (!isCurrent()) return;
+        const document_ = new DOMParser().parseFromString(html, "text/html");
+        const content = document_.querySelector(
+          item.kind === "article"
+            ? "article"
+            : `${FALLBACK_SELECTOR} ${SHEET_BODY_SELECTOR}`,
+        );
+        if (!content) {
+          throw new Error(`No sheet content in ${item.href}.`);
+        }
+
+        const metadata = document_.querySelector<HTMLTemplateElement>(
+          "template[data-page-head]",
+        );
+        if (item.kind === "article" && !metadata) {
+          throw new Error(`No page metadata in the partial for ${item.href}.`);
+        }
+        const head = metadata
+          ? capturePageHead(metadata.content, metadata.dataset.lang ?? lang)
+          : capturePageHead(
+              document_.head,
+              document_.documentElement.lang || lang,
+            );
+        applyPageHead(head);
+
+        setMode(
+          sheetMode(
+            item,
+            item.kind === "article" ? content.outerHTML : content.innerHTML,
+            lang,
+            false,
+          ),
+        );
+      } catch (error) {
+        if (!isCurrent()) return;
+        console.error(
+          `Could not load ${item.href}; navigating instead.`,
+          error,
+        );
+        window.location.assign(item.href);
+      } finally {
+        if (pendingRequestRef.current === controller) {
+          pendingRequestRef.current = null;
+        }
+      }
+    },
+    [cancelPending, items, lang],
+  );
+
+  useEffect(() => cancelPending, [cancelPending]);
 
   const openArticle = useCallback(
     (item: DeskArticle) => {
-      void loadArticle(item);
-      // No state: the URL already says which article is open, and a second
-      // copy of that fact is one more thing that can go stale.
-      window.history.pushState(null, "", item.href);
-      pushedArticleRef.current = true;
+      closingToDeskRef.current = false;
+      returnFocusRef.current =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+      if (
+        normalisePath(window.location.pathname) !== normalisePath(item.href)
+      ) {
+        // Replacing an in-flight sheet keeps a single desk entry behind it.
+        // The marker records provenance, not a second copy of the open content.
+        const method = hasDeskBackEntry() ? "replaceState" : "pushState";
+        window.history[method]({ deskSheet: true }, "", item.href);
+      }
+      void loadSheet(item);
     },
-    [loadArticle],
+    [loadSheet],
   );
 
-  /**
-   * Closing collapses back to the desk.
-   *
-   * With an entry of ours behind us that is Back, and pushing a home entry
-   * instead would leave the sheet in the history for the reader's own Back
-   * button to re-open. On a page loaded straight onto a sheet there is no such
-   * entry — Back would leave the site — so a home entry is pushed instead and
-   * the reader is left somewhere truthful. The About sheet is always reached by
-   * navigating, so it always takes that second path.
-   */
   const closeSheet = useCallback(() => {
-    setMode({ type: "desk" });
-
-    if (pushedArticleRef.current) {
-      pushedArticleRef.current = false;
-      window.history.back();
+    cancelPending();
+    const homeHead = homeHeadRef.current;
+    if (!homeHead) {
+      window.location.assign(deskHref);
       return;
     }
+    applyPageHead(homeHead);
+    setMode({ type: "desk" });
+    if (hasDeskBackEntry()) {
+      closingToDeskRef.current = true;
+      window.history.back();
+    } else {
+      // A direct landing has no known desk entry behind it. Do not send the
+      // reader out of the site; Back can still restore that original sheet.
+      window.history.pushState(null, "", deskHref);
+    }
+  }, [cancelPending, deskHref]);
 
-    window.history.pushState(null, "", homePath(lang));
-  }, [lang]);
+  const restoreDeskFocus = useCallback(() => {
+    if (normalisePath(window.location.pathname) !== normalisePath(deskHref)) {
+      return;
+    }
+    const previous = returnFocusRef.current;
+    const target =
+      previous?.isConnected && previous !== document.body
+        ? previous
+        : deskRef.current?.querySelector<HTMLElement>(
+            ".desk-card[data-focused]",
+          );
+    target?.focus({ preventScroll: true });
+    returnFocusRef.current = null;
+  }, [deskHref]);
 
-  /**
-   * Back and Forward are the only things that reopen a sheet, so the desk
-   * never fights the reader's own history. This loads without pushing, or
-   * Back would re-enter the entry it just left.
-   */
   useEffect(() => {
     const handlePopState = () => {
-      // Read the URL, not `event.state`: Back and Forward are the same event
-      // with different payloads, and the URL is the one both agree on.
-      const item = articleAtPath(items, window.location.pathname);
-      // Landing on an article by traversal puts an entry of ours behind the
-      // reader again, so closing goes back out of it. Landing on the home URL
-      // leaves nothing to back out of.
-      pushedArticleRef.current = Boolean(item);
-
+      const item = sheetAtPath(items, window.location.pathname);
+      if (closingToDeskRef.current) {
+        if (item && hasDeskBackEntry()) {
+          window.history.back();
+          return;
+        }
+        closingToDeskRef.current = false;
+      }
       if (item) {
-        void loadArticle(item);
+        // A fragment traversal within the current article must not replace
+        // its DOM and reset the reader's scroll position.
+        if (
+          (item.kind === "article" &&
+            mode.type === "article" &&
+            item.slug === mode.slug &&
+            item.lang === mode.lang) ||
+          (item.kind === "about" && mode.type === "about")
+        )
+          return;
+        void loadSheet(item);
       } else {
-        setMode({ type: "desk" });
+        cancelPending();
+        if (homeHeadRef.current) applyPageHead(homeHeadRef.current);
+        // UI close already started the exit. Its Back traversal must not
+        // commit another desk render and remeasure the paper mid-projection.
+        setMode((current) =>
+          current.type === "desk" ? current : { type: "desk" },
+        );
       }
     };
 
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
-  }, [items, loadArticle]);
+  }, [cancelPending, items, loadSheet, mode]);
 
-  const initialKind = initialSheet?.kind;
-  const initialSlug = initialSheet?.slug;
-  const initialLang = initialSheet?.lang;
-
-  /**
-   * Take over the sheet the content route rendered.
-   *
-   * The route ships the sheet as real markup so the page reads without
-   * JavaScript; the island adopts that exact element rather than fetching the
-   * same HTML again or serialising the post into the page. This runs before
-   * paint and both sheets carry the same classes, so the handover is not
-   * visible. `instant` keeps Framer from morphing out of a card for a sheet the
-   * reader navigated to rather than opened.
-   *
-   * Anything inside the adopted markup is server-rendered HTML, so an
-   * interactive island in post MDX would be lost here — the same constraint the
-   * partial route already carries (AGENTS 7.3).
-   */
+  // Adopt the build-time sheet without refetching it. Retain its HTML so Back
+  // restores direct article and About landings through the same URL resolver.
   useLayoutEffect(() => {
-    if (!initialKind) return;
+    const homeMetadata = document.querySelector<HTMLTemplateElement>(
+      "template[data-desk-head]",
+    );
+    homeHeadRef.current = homeMetadata
+      ? capturePageHead(homeMetadata.content, homeMetadata.dataset.lang ?? lang)
+      : initialSheet
+        ? null
+        : capturePageHead(document.head, lang);
+    if (!initialSheet) return;
     const fallback = document.querySelector(FALLBACK_SELECTOR);
-    if (!fallback) return;
-    const body = fallback.querySelector(SHEET_BODY_SELECTOR);
-    if (!body) return;
+    const body = fallback?.querySelector(SHEET_BODY_SELECTOR);
+    const item = sheetAtPath(items, window.location.pathname);
+    if (!fallback || !body || !item) return;
 
+    const html = body.innerHTML;
+    initialContentRef.current = {
+      href: item.href,
+      html,
+      head: capturePageHead(document.head, document.documentElement.lang),
+    };
     fallback.remove();
-
-    if (initialKind === "about") {
-      setMode({
-        type: "about",
-        lang: initialLang ?? lang,
-        html: body.innerHTML,
-        instant: true,
-      });
-      return;
-    }
-
-    setMode({
-      type: "article",
-      slug: initialSlug ?? "",
-      lang: initialLang ?? lang,
-      html: body.innerHTML,
-      instant: true,
-    });
-  }, [initialKind, initialLang, initialSlug, lang]);
+    setMode(sheetMode(item, html, lang, true));
+  }, [initialSheet, items, lang]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      const open = mode.type === "article" || mode.type === "about";
-      if (event.key === "Escape" && open) {
+      // Open dialogs handle Escape natively; loading is still cancellable
+      // before a dialog exists.
+      if (event.key === "Escape" && mode.type === "opening") {
         event.preventDefault();
         closeSheet();
       }
@@ -305,7 +403,7 @@ export default function DeskApp({
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="desk desk-app">
+      <div className="desk desk-app" ref={deskRef}>
         <DeskHeader lang={lang} />
         <DeskRail
           items={items}
@@ -327,6 +425,7 @@ export default function DeskApp({
               layoutId={mode.instant ? undefined : cardLayoutId(mode)}
               instant={mode.instant}
               onClose={closeSheet}
+              onRestoreFocus={restoreDeskFocus}
             >
               {/*
                 Comments belong to the article, not to the desk, so they live
@@ -348,6 +447,7 @@ export default function DeskApp({
               backLabel={t("nav.back")}
               instant={mode.instant}
               onClose={closeSheet}
+              onRestoreFocus={restoreDeskFocus}
             />
           )}
         </AnimatePresence>

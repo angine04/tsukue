@@ -1,0 +1,12 @@
+/partials/*
+  X-Robots-Tag: noindex
+/en/partials/*
+  X-Robots-Tag: noindex
+/zh-Hans/partials/*
+  X-Robots-Tag: noindex
+/zh-Hant/partials/*
+  X-Robots-Tag: noindex
+/ja/partials/*
+  X-Robots-Tag: noindex
+/ko/partials/*
+  X-Robots-Tag: noindex

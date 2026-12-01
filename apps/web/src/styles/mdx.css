@@ -144,3 +144,20 @@
   padding: 0.5em 0.75em;
   text-align: left;
 }
+
+.mdx-content :is(p, li, blockquote, figcaption) {
+  overflow-wrap: break-word;
+}
+
+.mdx-content a,
+.mdx-content code {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+  .mdx-content table {
+    display: block;
+    overflow-x: auto;
+    font-size: 0.88rem;
+  }
+}

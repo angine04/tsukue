@@ -48,7 +48,7 @@ A tactile, editorial blog template built with Astro, React, and Hono. Designed t
 
 ### Prerequisites
 
-- Node.js `>=22.12.0`
+- Node.js `>=22.13.0` (Node 24 LTS recommended; SQL regressions use built-in `node:sqlite`)
 - pnpm (`npm install -g pnpm`)
 
 ### 1. Use this template
@@ -125,6 +125,16 @@ unrecognised key fails the build rather than being ignored — a typo in
 The file must also live at `src/content/posts/<lang>/<slug>.mdx`.
 
 ### 4. Run locally
+
+Copy the committed local examples and prepare local D1 before starting the API:
+
+```bash
+cp .env.example .env
+cp .dev.vars.example .dev.vars
+pnpm db:migrate:local
+```
+
+Keep all mail settings absent unless deliberately testing a local mail sink.
 
 Two processes, because Cloudflare Pages Functions are not part of the Astro dev
 server — `astro dev` renders pages, `wrangler pages dev` runs `/api/*` against
@@ -438,10 +448,13 @@ It builds the site and serves it through `wrangler pages dev`, so the Functions
 and a local D1 are in the request path — the same shape as a deployment, which a
 dev server would not be.
 
-Two things to expect when running it repeatedly against the same local database:
-submissions are rate-limited per source, and an identical comment is refused
-within the hour. The suite uses a unique body for that reason, and will start
-failing on the rate limit after five runs in ten minutes rather than on a bug.
+Apply local migrations before running the suite. Use dummy keys, keep mail
+disabled, and do not point verification at a shared or remote database.
+Duplicate/rate admission can reject repeated runs against existing local data;
+use isolated local state for repeatability rather than weakening the API.
+
+After changing generated `_headers`, rebuild and restart `wrangler pages dev`
+so it reparses the static response rules.
 
 ---
 

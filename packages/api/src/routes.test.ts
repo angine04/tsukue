@@ -7,13 +7,15 @@ import { HONEYPOT_FIELD, createCommentsApp } from "./routes.js";
  * A D1 stand-in that records every statement, so a test can assert what a
  * request did to the database — including that it did nothing at all.
  *
- * Reads answer with a count the test picks, because a count is the only shape
- * the pre-insert checks ask for. A statement used the wrong way round throws
- * rather than guessing: an assertion that a rejected request performs no write
- * is worth nothing if the stand-in quietly accepts writes through a read, or
- * the reverse.
+ * Reads answer the row lookups and duplicate count with shapes the request
+ * expects. A statement used the wrong way round throws rather than guessing:
+ * an assertion that a rejected request performs no write is worth nothing if
+ * the stand-in quietly accepts writes through a read, or the reverse.
  */
-function recordingDb(recentCount = 0, options: { comment?: unknown } = {}) {
+function recordingDb(
+  recentCount = 0,
+  options: { comment?: unknown; failMailLog?: boolean } = {},
+) {
   const reads: string[] = [];
   const writes: Array<{ sql: string; values: unknown[] }> = [];
 
@@ -26,8 +28,6 @@ function recordingDb(recentCount = 0, options: { comment?: unknown } = {}) {
             async first<T>(): Promise<T | null> {
               if (isWrite) throw new Error(`first() on a write: ${sql}`);
               reads.push(sql);
-              // The one lookup that wants a row rather than a count. Matched on
-              // the id, because the rate limit counts rows from the same table.
               if (sql.includes("WHERE id = ?")) {
                 return (options.comment ?? null) as T | null;
               }
@@ -41,6 +41,9 @@ function recordingDb(recentCount = 0, options: { comment?: unknown } = {}) {
             async run() {
               if (!isWrite) throw new Error(`run() on a read: ${sql}`);
               writes.push({ sql, values });
+              if (options.failMailLog && sql.includes("mail_send_log")) {
+                throw new Error("mail log unavailable");
+              }
               return { results: [], success: true };
             },
           };
@@ -114,6 +117,30 @@ describe("POST /comments, when the submission is accepted", () => {
     expect(writes[0].values).toContain("pending");
   });
 });
+describe("POST /comments when the mail log fails", () => {
+  it("returns stored success when the notification log insert fails", async () => {
+    stubTurnstile(true);
+    const { db, writes } = recordingDb(0, { failMailLog: true });
+
+    const response = await createCommentsApp().request(
+      "/comments",
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "cf-connecting-ip": "203.0.113.7",
+        },
+        body: JSON.stringify(submission()),
+      },
+      { ...env(db), ADMIN_EMAIL: "admin@example.test" },
+    );
+
+    expect(response.status).toBe(201);
+    expect(writes.some(({ sql }) => sql.includes("INSERT INTO comments"))).toBe(
+      true,
+    );
+  });
+});
 
 describe("POST /comments, when the honeypot is filled", () => {
   it("writes nothing", async () => {
@@ -169,9 +196,8 @@ describe("POST /comments, when a check rejects the submission", () => {
     expect(writes).toEqual([]);
   });
 
-  it("writes nothing when the same address has posted too often", async () => {
+  it("rejects a full comment window before writing", async () => {
     stubTurnstile(true);
-    // At the limit, so the next one is refused.
     const { db, writes } = recordingDb(COMMENT_LIMITS.maxPerWindow);
 
     const response = await post(submission(), db);
@@ -259,17 +285,6 @@ describe("POST /comments/:id/report", () => {
     const response = await flag(db, "no-such-comment");
 
     expect(response.status).toBe(404);
-    expect(writes).toEqual([]);
-  });
-
-  it("stops a source that is flagging everything it can see", async () => {
-    const { db, writes } = recordingDb(COMMENT_LIMITS.maxReportsPerWindow, {
-      comment: existing,
-    });
-
-    const response = await flag(db);
-
-    expect(response.status).toBe(429);
     expect(writes).toEqual([]);
   });
 

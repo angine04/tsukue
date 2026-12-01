@@ -1,8 +1,8 @@
 import type { D1Database } from "./env.js";
 
 /**
- * The published limits (AGENTS 14). They live here rather than in the schema so
- * the schema, the route and the tests all read the same numbers.
+ * The published limits (AGENTS 14). Window and allowance values are mirrored
+ * in migration 0009, where SQLite enforces them atomically on insert.
  */
 export const COMMENT_LIMITS = {
   authorName: { min: 1, max: 80 },
@@ -40,15 +40,8 @@ function isoBefore(now: Date, minutes: number): string {
 }
 
 /**
- * Rate limiting by counting, in D1, the submissions from one IP hash inside a
- * window.
- *
- * Counting rows rather than keeping a separate counter table means the limiter
- * cannot drift from the data it limits: a comment that was stored is a comment
- * that counted, whatever moderation later did to its status. The cost is a
- * scan per submission, which is the right trade for a personal blog and the
- * wrong one for a high-traffic site — that is when this moves to a KV counter
- * or Cloudflare's rate limiting binding.
+ * Early rejection for clients already at the limit; the insert trigger remains
+ * authoritative when requests race.
  */
 export async function countRecentSubmissions(
   db: D1Database,
@@ -65,43 +58,25 @@ export async function countRecentSubmissions(
 }
 
 /**
- * How many comments one source has flagged recently.
- *
- * Counted the same way submissions are: from the rows themselves, so the limit
- * cannot drift from what it limits.
- */
-export async function countRecentReports(
-  db: D1Database,
-  ipHash: string,
-  now: Date = new Date(),
-): Promise<number> {
-  const row = await db
-    .prepare(
-      "SELECT COUNT(*) AS count FROM comment_reports WHERE ip_hash = ? AND created_at > ?",
-    )
-    .bind(ipHash, isoBefore(now, COMMENT_LIMITS.windowMinutes))
-    .first<{ count: number }>();
-  return row?.count ?? 0;
-}
-
-/**
  * Duplicate detection. Compared on the text rather than a stored digest: the
  * body column is already here, and a hash column would need a migration and a
  * second thing to keep in step with it.
  */
 export async function countRecentDuplicates(
   db: D1Database,
-  input: { slug: string; authorName: string; body: string },
+  input: { slug: string; lang?: string; authorName: string; body: string },
   now: Date = new Date(),
 ): Promise<number> {
   const row = await db
     .prepare(
       `SELECT COUNT(*) AS count FROM comments
-       WHERE slug = ? AND author_name = ? AND body = ? AND created_at > ?`,
+       WHERE slug = ? AND author_name = ? AND lang IS ?
+         AND body = ? AND created_at > ?`,
     )
     .bind(
       input.slug,
       input.authorName,
+      input.lang ?? null,
       input.body,
       isoBefore(now, COMMENT_LIMITS.duplicateWindowMinutes),
     )

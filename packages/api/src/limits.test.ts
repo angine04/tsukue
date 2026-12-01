@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { COMMENT_LIMITS, countLinks, isOverLinkLimit } from "./limits.js";
 import type { D1Database } from "./env.js";
-import { countRecentDuplicates, countRecentSubmissions } from "./limits.js";
+import { countRecentDuplicates } from "./limits.js";
 
 describe("countLinks", () => {
   it("counts each URL", () => {
@@ -41,47 +41,41 @@ function stubDb(count: number) {
   };
 }
 
-describe("countRecentSubmissions", () => {
-  it("binds the hash and a cutoff that trails the clock by the window", async () => {
-    const { db, bound } = stubDb(3);
-    const now = new Date("2026-09-19T12:00:00.000Z");
-
-    const count = await countRecentSubmissions(db, "hash", now);
-
-    expect(count).toBe(3);
-    const [hash, cutoff] = bound.mock.calls[0];
-    expect(hash).toBe("hash");
-    expect(cutoff).toBe(
-      new Date(
-        now.getTime() - COMMENT_LIMITS.windowMinutes * 60_000,
-      ).toISOString(),
-    );
-  });
-
-  it("counts nothing when the table is empty", async () => {
-    const { db } = stubDb(0);
-    expect(await countRecentSubmissions(db, "hash")).toBe(0);
-  });
-});
-
 describe("countRecentDuplicates", () => {
-  it("compares slug, author and body, and not the body of another post", async () => {
+  it("compares slug, language, author and body inside the duplicate window", async () => {
     const { db, bound } = stubDb(1);
     const now = new Date("2026-09-19T12:00:00.000Z");
 
     const count = await countRecentDuplicates(
       db,
-      { slug: "on-slowness", authorName: "Ada", body: "hello" },
+      { slug: "on-slowness", lang: "fr", authorName: "Ada", body: "hello" },
       now,
     );
 
     expect(count).toBe(1);
-    const [slug, author, body, cutoff] = bound.mock.calls[0];
-    expect([slug, author, body]).toEqual(["on-slowness", "Ada", "hello"]);
+    const [slug, author, lang, body, cutoff] = bound.mock.calls[0];
+    expect([slug, author, lang, body]).toEqual([
+      "on-slowness",
+      "Ada",
+      "fr",
+      "hello",
+    ]);
     expect(cutoff).toBe(
       new Date(
         now.getTime() - COMMENT_LIMITS.duplicateWindowMinutes * 60_000,
       ).toISOString(),
     );
+  });
+
+  it("uses null to identify comments without a language", async () => {
+    const { db, bound } = stubDb(0);
+
+    await countRecentDuplicates(db, {
+      slug: "on-slowness",
+      authorName: "Ada",
+      body: "hello",
+    });
+
+    expect(bound.mock.calls[0][2]).toBeNull();
   });
 });

@@ -174,24 +174,30 @@ async function insertMailLog(
     createdAt: string;
   },
 ): Promise<void> {
-  await db
-    .prepare(
-      `INSERT INTO mail_send_log
-       (id, category, provider, email_hash,
-        email_encrypted, status, error, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .bind(
-      randomToken(16),
-      input.category,
-      input.provider,
-      input.recipientEmailHash,
-      input.recipientEmailEncrypted,
-      input.status,
-      input.error,
-      input.createdAt,
-    )
-    .run();
+  try {
+    await db
+      .prepare(
+        `INSERT INTO mail_send_log
+         (id, category, provider, email_hash,
+          email_encrypted, status, error, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(
+        randomToken(16),
+        input.category,
+        input.provider,
+        input.recipientEmailHash,
+        input.recipientEmailEncrypted,
+        input.status,
+        input.error,
+        input.createdAt,
+      )
+      .run();
+  } catch {
+    // Mail is already off or attempted at this boundary. Logging is secondary
+    // state and must never turn a stored comment into a failed HTTP response.
+    console.error("Could not record mail send log.");
+  }
 }
 /** Most recent attempts first; bounded so a forgotten log cannot exhaust D1. */
 export async function listMailSendLogs(

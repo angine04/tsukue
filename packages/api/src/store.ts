@@ -126,10 +126,10 @@ export async function getComment(
 /**
  * The id a reply should actually be stored against: its thread's root.
  *
- * Returns null when the parent does not exist **or belongs to another post**.
- * That second check is the point of doing this in one place — taking a
- * `parentId` from a request and trusting it would let a reply be filed under a
- * thread on a page it has nothing to do with.
+ * Returns null when the selected parent or its thread root does not exist,
+ * belongs to another post/language, or is unavailable for replies. Checking
+ * both levels here prevents flattening a malformed thread into an unrelated
+ * post when a reply is filed under it.
  *
  * Replies are kept one level deep (AGENTS 27: threaded replies allowed but
  * shallow): a reply to a reply lands against the same top-level comment rather
@@ -139,12 +139,35 @@ export async function getComment(
  */
 export async function resolveReplyParent(
   db: D1Database,
-  input: { parentId: string; slug: string },
+  input: { parentId: string; slug: string; lang?: string },
 ): Promise<string | null> {
+  const lang = input.lang ?? null;
   const parent = await getComment(db, input.parentId);
-  if (!parent || parent.slug !== input.slug) return null;
-  if (parent.status === "deleted" || parent.status === "spam") return null;
-  return parent.parent_id ?? parent.id;
+  if (
+    !parent ||
+    parent.slug !== input.slug ||
+    parent.lang !== lang ||
+    parent.status === "deleted" ||
+    parent.status === "spam"
+  ) {
+    return null;
+  }
+
+  if (!parent.parent_id) return parent.id;
+
+  // Legacy/corrupt threads can contain a child whose root belongs to another
+  // post or language. Do not flatten a reply into that unrelated thread.
+  const root = await getComment(db, parent.parent_id);
+  if (
+    !root ||
+    root.slug !== input.slug ||
+    root.lang !== lang ||
+    root.status === "deleted" ||
+    root.status === "spam"
+  ) {
+    return null;
+  }
+  return root.id;
 }
 
 /**
@@ -285,18 +308,37 @@ export async function countReportedComments(db: D1Database): Promise<number> {
   return row?.count ?? 0;
 }
 
-/** Records one reader's flag. A repeat from the same source is ignored. */
+/** Records one reader's flag; database constraints serialize both limits. */
 export async function insertReport(
   db: D1Database,
   report: { id: string; commentId: string; ipHash?: string; createdAt: string },
-): Promise<void> {
-  await db
-    .prepare(
-      `INSERT OR IGNORE INTO comment_reports (id, comment_id, ip_hash, created_at)
-       VALUES (?, ?, ?, ?)`,
-    )
-    .bind(report.id, report.commentId, report.ipHash ?? null, report.createdAt)
-    .run();
+): Promise<boolean> {
+  try {
+    await db
+      .prepare(
+        `INSERT INTO comment_reports (id, comment_id, ip_hash, created_at)
+         VALUES (?, ?, ?, ?)`,
+      )
+      .bind(
+        report.id,
+        report.commentId,
+        report.ipHash ?? null,
+        report.createdAt,
+      )
+      .run();
+    return true;
+  } catch (error) {
+    const message = String(error);
+    if (message.includes("REPORT_RATE_LIMIT")) return false;
+    if (
+      message.includes(
+        "UNIQUE constraint failed: comment_reports.comment_id, comment_reports.ip_hash",
+      )
+    ) {
+      return true;
+    }
+    throw error;
+  }
 }
 
 /**

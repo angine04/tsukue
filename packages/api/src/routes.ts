@@ -12,7 +12,6 @@ import type { ApiEnv } from "./env.js";
 import {
   COMMENT_LIMITS,
   countRecentDuplicates,
-  countRecentReports,
   countRecentSubmissions,
   isOverLinkLimit,
 } from "./limits.js";
@@ -255,10 +254,14 @@ export function createCommentsApp() {
         );
       }
     }
-
     const duplicates = await countRecentDuplicates(
       c.env.DB,
-      { slug: input.slug, authorName: input.authorName, body: input.body },
+      {
+        slug: input.slug,
+        lang: input.lang,
+        authorName: input.authorName,
+        body: input.body,
+      },
       now,
     );
     if (duplicates > 0) {
@@ -273,6 +276,7 @@ export function createCommentsApp() {
       const resolved = await resolveReplyParent(c.env.DB, {
         parentId: input.parentId,
         slug: input.slug,
+        lang: input.lang,
       });
       if (!resolved) {
         return c.json(
@@ -283,7 +287,31 @@ export function createCommentsApp() {
       parentId = resolved;
     }
 
-    await insertComment(c.env.DB, { ...storage, parentId, status: "pending" });
+    try {
+      await insertComment(c.env.DB, {
+        ...storage,
+        parentId,
+        status: "pending",
+      });
+    } catch (error) {
+      const message = String(error);
+      if (message.includes("DUPLICATE_COMMENT")) {
+        return c.json(
+          fail("DUPLICATE_COMMENT", "That comment has already been submitted."),
+          409,
+        );
+      }
+      if (message.includes("COMMENT_RATE_LIMIT")) {
+        return c.json(
+          fail(
+            "RATE_LIMITED",
+            "Too many comments from here in a short time. Please try again later.",
+          ),
+          429,
+        );
+      }
+      throw error;
+    }
     await notifyAdmin(c.env, {
       commentAuthor: input.authorName,
       commentBody: input.body,
@@ -333,26 +361,21 @@ export function createCommentsApp() {
     const ip = c.req.header("cf-connecting-ip");
     const ipHash = ip ? await hashIdentifier(ip, salt) : undefined;
     const now = new Date();
-
-    if (ipHash) {
-      const recent = await countRecentReports(c.env.DB, ipHash, now);
-      if (recent >= COMMENT_LIMITS.maxReportsPerWindow) {
-        return c.json(
-          fail(
-            "RATE_LIMITED",
-            "That is a lot of reports. Please try again later.",
-          ),
-          429,
-        );
-      }
-    }
-
-    await insertReport(c.env.DB, {
+    const accepted = await insertReport(c.env.DB, {
       id: crypto.randomUUID(),
       commentId: id,
       ipHash,
       createdAt: now.toISOString(),
     });
+    if (!accepted) {
+      return c.json(
+        fail(
+          "RATE_LIMITED",
+          "That is a lot of reports. Please try again later.",
+        ),
+        429,
+      );
+    }
 
     return c.json({ ok: true as const, data: { status: "reported" } }, 202);
   });
@@ -377,16 +400,18 @@ async function notifyAdmin(
 ): Promise<void> {
   if (!env.ADMIN_EMAIL) return;
 
-  const result = await sendLoggedMail(env, {
-    category: "admin_notification",
-    message: {
-      to: env.ADMIN_EMAIL,
-      from: env.MAIL_FROM ?? env.ADMIN_EMAIL,
-      subject: `New comment on ${comment.postSlug}`,
-      html: adminNotificationTemplate({ ...comment, adminUrl: "/admin" }),
-    },
-  });
-  // The row is already in the log; this is so the failure is visible in the
-  // Function's own output while somebody is watching it.
-  if (!result.ok) console.error(`Admin notification failed: ${result.error}`);
+  try {
+    const result = await sendLoggedMail(env, {
+      category: "admin_notification",
+      message: {
+        to: env.ADMIN_EMAIL,
+        from: env.MAIL_FROM ?? env.ADMIN_EMAIL,
+        subject: `New comment on ${comment.postSlug}`,
+        html: adminNotificationTemplate({ ...comment, adminUrl: "/admin" }),
+      },
+    });
+    if (!result.ok) console.error(`Admin notification failed: ${result.error}`);
+  } catch {
+    console.error("Admin notification failed after comment storage.");
+  }
 }

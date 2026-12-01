@@ -1,201 +1,186 @@
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { readFileSync, readdirSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { encryptEmail } from "../crypto.js";
-import type { ApiEnv, D1Database } from "../env.js";
+import type { ApiEnv } from "../env.js";
+import { createCommentsApp } from "../routes.js";
+import { createTestD1, type TestD1 } from "../test/d1.js";
 import { notifyReplyAuthor } from "./send.js";
+import { readOptOutToken } from "./tokens.js";
 
-/** A real 32-byte AES key, base64, built rather than pasted. */
 const KEY = btoa(
   String.fromCharCode(...Array.from({ length: 32 }, (_, index) => index + 1)),
 );
-
 const endpoint = "https://mail.example.test/send";
+let fixture: TestD1;
+let calls: Array<{ to: string; html: string; headers: Record<string, string> }>;
+let providerStatus: number;
 
-/**
- * A real ciphertext, because this path has to decrypt it to find out who to
- * write to — a placeholder string throws, and the test would then be asserting
- * that no mail went out for a reason it was not testing.
- */
-let encryptedAddress = "";
-
-beforeAll(async () => {
-  encryptedAddress = await encryptEmail("ada@example.test", KEY);
-});
-
-/** A parent comment as stored: snake_case, with an encrypted address. */
-const parent = (overrides: Record<string, unknown> = {}) => ({
-  id: "comment-1",
-  slug: "on-slowness",
-  lang: "en",
-  parent_id: null,
-  author_name: "Ada",
-  body: "A comment",
-  status: "approved",
-  created_at: "2026-09-01T00:00:00.000Z",
-  author_is_admin: 0,
-  author_email_encrypted: encryptedAddress,
-  ip_hash: "hash",
-  ...overrides,
-});
-
-/**
- * A D1 stand-in that answers the two questions this path asks: what is the
- * parent comment, and has this reader opted out. Dispatch is on the table being
- * read, which is the only thing the caller chooses.
- */
-function fakeDb(options: { parent?: unknown; optedOut?: boolean } = {}) {
-  const queries: Array<{ sql: string; values: unknown[] }> = [];
-
-  const db = {
-    prepare(sql: string) {
-      return {
-        bind(...values: unknown[]) {
-          queries.push({ sql, values });
-          return {
-            async first() {
-              if (sql.includes("comment_notification_optouts")) {
-                return options.optedOut ? { opted_out: 1 } : null;
-              }
-              return options.parent ?? null;
-            },
-            async all() {
-              return { results: [], success: true };
-            },
-            async run() {
-              return { results: [], success: true };
-            },
-          };
-        },
-      };
-    },
-  } as unknown as D1Database;
-
-  return { db, queries };
-}
-
-function stubMail(status = 202) {
-  const calls: Array<{ url: string; body: string }> = [];
+beforeEach(async () => {
+  fixture = createTestD1();
+  const migrations = new URL("../../../../migrations/", import.meta.url);
+  for (const name of readdirSync(migrations)
+    .filter((name) => name.endsWith(".sql"))
+    .sort()) {
+    fixture.exec(readFileSync(new URL(name, migrations), "utf8"));
+  }
+  const address = await encryptEmail("ada@example.test", KEY);
+  fixture.sqlite
+    .prepare(
+      `INSERT INTO comments (id, slug, lang, author_name, author_email_encrypted, body, status, created_at)
+    VALUES ('root', 'on-slowness', 'en', 'Ada', ?, 'Root comment', 'approved', '2026-09-01T00:00:00.000Z')`,
+    )
+    .run(address);
+  calls = [];
+  providerStatus = 202;
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (url: unknown, init?: { body?: unknown }) => {
-      calls.push({ url: String(url), body: String(init?.body ?? "") });
-      return new Response("", { status });
+    vi.fn(async (url: unknown, init?: RequestInit) => {
+      if (String(url) !== endpoint)
+        throw new Error("Unexpected external request.");
+      calls.push(JSON.parse(String(init?.body)));
+      return new Response("", { status: providerStatus });
     }),
   );
-  return calls;
-}
-
-const env = (db: D1Database, overrides: Partial<ApiEnv> = {}): ApiEnv => ({
-  DB: db,
-  HASH_SALT: "test-salt",
-  EMAIL_ENCRYPTION_KEY: KEY,
-  MAIL_PROVIDER: "http",
-  MAIL_ENDPOINT: endpoint,
-  MAIL_FROM: "Tsukue <comments@notify.example.test>",
-  ...overrides,
 });
-
-const reply = {
-  id: "reply-1",
-  slug: "on-slowness",
-  lang: "en",
-  parentId: "comment-1",
-  authorName: "Angine",
-  body: "Thanks for reading.",
-};
-
-const mailCalls = (calls: Array<{ url: string; body: string }>) =>
-  calls.filter((call) => call.url === endpoint);
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  fixture.close();
 });
 
-describe("notifyReplyAuthor", () => {
-  it("tells the parent's author, with both ways out", async () => {
-    const calls = stubMail();
-    const { db } = fakeDb({ parent: parent() });
+function env(overrides: Partial<ApiEnv> = {}): ApiEnv {
+  return {
+    DB: fixture.DB,
+    HASH_SALT: "salt-before",
+    EMAIL_ENCRYPTION_KEY: KEY,
+    MAIL_PROVIDER: "http",
+    MAIL_ENDPOINT: endpoint,
+    MAIL_FROM: "Tsukue <comments@example.test>",
+    ...overrides,
+  };
+}
+const reply = {
+  id: "reply",
+  slug: "on-slowness",
+  lang: "en",
+  parentId: "root",
+  authorName: "Angine",
+  body: "Thanks for reading.",
+};
+function links(html: string): string[] {
+  return [...html.matchAll(/unsubscribe\?token=([^"&]+)/g)].map((match) =>
+    decodeURIComponent(match[1]),
+  );
+}
+async function unsubscribe(token: string, config = env()): Promise<Response> {
+  return createCommentsApp().request(
+    `/comments/unsubscribe?token=${encodeURIComponent(token)}`,
+    { method: "POST" },
+    config,
+  );
+}
 
-    await notifyReplyAuthor(env(db), reply);
-
-    const mail = mailCalls(calls);
-    expect(mail).toHaveLength(1);
-    const body = JSON.parse(mail[0].body);
-    expect(body.to).toBe("ada@example.test");
-    expect(body.subject).toContain("on-slowness");
-    expect(body.html).toContain("/api/comments/unsubscribe?token=");
-    // Thread and blanket are different links, so a reader can leave one
-    // conversation without leaving all of them (AGENTS 15.5).
-    const tokens = [...body.html.matchAll(/unsubscribe\?token=([^"&]+)/g)].map(
-      (match) => match[1],
+describe("reply notification delivery", () => {
+  it("notifies the selected child, with independently authorized root-thread and all-mail links", async () => {
+    fixture.sqlite
+      .prepare(
+        `INSERT INTO comments (id, slug, lang, parent_id, author_name, author_email_encrypted, body, status, created_at)
+      VALUES ('child', 'on-slowness', 'en', 'root', 'Bea', ?, 'Child comment', 'approved', '2026-09-01T00:00:00.000Z')`,
+      )
+      .run(await encryptEmail("bea@example.test", KEY));
+    await notifyReplyAuthor(env(), { ...reply, recipientCommentId: "child" });
+    expect(calls.map((mail) => mail.to)).toEqual(["bea@example.test"]);
+    const tokens = links(calls[0].html);
+    expect(
+      await Promise.all(tokens.map((token) => readOptOutToken(token, KEY))),
+    ).toEqual([
+      { emailHash: expect.any(String), scope: "thread", threadId: "root" },
+      { emailHash: expect.any(String), scope: "all", threadId: "" },
+    ]);
+    expect(calls[0].headers["List-Unsubscribe-Post"]).toBe(
+      "List-Unsubscribe=One-Click",
     );
-    expect(tokens).toHaveLength(2);
-    expect(new Set(tokens).size).toBe(2);
-    expect(Object.keys(body.headers).sort()).toEqual([
-      "List-Unsubscribe",
-      "List-Unsubscribe-Post",
+    expect(calls[0].headers["List-Unsubscribe"]).toContain(
+      encodeURIComponent(tokens[1]),
+    );
+  });
+
+  it("a thread opt-out suppresses sibling branches but not another thread", async () => {
+    await notifyReplyAuthor(env(), reply);
+    expect((await unsubscribe(links(calls[0].html)[0])).status).toBe(200);
+    fixture.sqlite
+      .prepare(
+        `INSERT INTO comments (id, slug, lang, parent_id, author_name, author_email_encrypted, body, status, created_at)
+      SELECT 'sibling', slug, lang, 'root', author_name, author_email_encrypted, 'Sibling', status, created_at FROM comments WHERE id='root'`,
+      )
+      .run();
+    await notifyReplyAuthor(env(), { ...reply, recipientCommentId: "sibling" });
+    expect(calls).toHaveLength(1);
+    fixture.sqlite
+      .prepare(
+        `INSERT INTO comments (id, slug, lang, author_name, author_email_encrypted, body, status, created_at)
+      SELECT 'other-root', slug, lang, author_name, author_email_encrypted, 'Other thread', status, created_at FROM comments WHERE id='root'`,
+      )
+      .run();
+    await notifyReplyAuthor(env(), { ...reply, parentId: "other-root" });
+    expect(calls.map((mail) => mail.to)).toEqual([
+      "ada@example.test",
+      "ada@example.test",
     ]);
   });
 
-  it("identifies the thread by its root, so a branch does not have its own", async () => {
-    stubMail();
-    // A reply to a reply: the parent is itself a reply, and the thread it
-    // belongs to is the one at the top.
-    const { db, queries } = fakeDb({
-      parent: parent({ id: "comment-2", parent_id: "comment-1" }),
-    });
-
-    await notifyReplyAuthor(env(db), reply);
-
-    const optOutQuery = queries.find((query) =>
-      query.sql.includes("comment_notification_optouts"),
+  it("all-mail consent survives HASH_SALT rotation without suppressing another reader", async () => {
+    await notifyReplyAuthor(env(), reply);
+    const rotated = env({ HASH_SALT: "salt-after" });
+    expect((await unsubscribe(links(calls[0].html)[1], rotated)).status).toBe(
+      200,
     );
-    expect(optOutQuery?.values).toEqual([expect.any(String), "comment-1"]);
+    await notifyReplyAuthor(rotated, reply);
+    expect(calls).toHaveLength(1);
+    fixture.sqlite
+      .prepare("UPDATE comments SET author_email_encrypted = ? WHERE id='root'")
+      .run(await encryptEmail("other@example.test", KEY));
+    await notifyReplyAuthor(rotated, reply);
+    expect(calls.map((mail) => mail.to)).toEqual([
+      "ada@example.test",
+      "other@example.test",
+    ]);
   });
 
-  it("sends nothing when the reader asked not to be told", async () => {
-    const calls = stubMail();
-    const { db } = fakeDb({ parent: parent(), optedOut: true });
-
-    await notifyReplyAuthor(env(db), reply);
-
-    expect(mailCalls(calls)).toEqual([]);
+  it("unresolved legacy consent keeps delivery closed", async () => {
+    fixture.exec(
+      "INSERT INTO comment_notification_optouts_legacy VALUES ('unrecoverable', 'all', '', '2026-09-01')",
+    );
+    await notifyReplyAuthor(env(), reply);
+    expect(calls).toEqual([]);
+    expect(
+      fixture.sqlite
+        .prepare(
+          "SELECT COUNT(*) AS count FROM comment_notification_optouts_legacy",
+        )
+        .get(),
+    ).toEqual({ count: 1 });
   });
 
-  it("sends nothing when the parent left no address", async () => {
-    const calls = stubMail();
-    const { db } = fakeDb({ parent: parent({ author_email_encrypted: null }) });
-
-    await notifyReplyAuthor(env(db), reply);
-
-    expect(mailCalls(calls)).toEqual([]);
+  it("does not email an admin, an addressless reader, or a reply with no recipient", async () => {
+    fixture.exec("UPDATE comments SET author_is_admin=1 WHERE id='root'");
+    await notifyReplyAuthor(env(), reply);
+    fixture.exec(
+      "UPDATE comments SET author_is_admin=0, author_email_encrypted=NULL WHERE id='root'",
+    );
+    await notifyReplyAuthor(env(), reply);
+    await notifyReplyAuthor(env(), { ...reply, parentId: undefined });
+    expect(calls).toEqual([]);
   });
 
-  it("sends nothing for a comment that replies to nobody", async () => {
-    const calls = stubMail();
-    const { db, queries } = fakeDb({ parent: parent() });
-
-    await notifyReplyAuthor(env(db), { ...reply, parentId: undefined });
-
-    expect(mailCalls(calls)).toEqual([]);
-    // Not even a lookup: there is nothing to look up.
-    expect(queries).toEqual([]);
-  });
-
-  it("sends nothing when mail is not configured, which is a valid state", async () => {
-    const calls = stubMail();
-    const { db } = fakeDb({ parent: parent() });
-
-    await notifyReplyAuthor(env(db, { MAIL_PROVIDER: undefined }), reply);
-
-    expect(mailCalls(calls)).toEqual([]);
-  });
-
-  it("stays quiet when the provider refuses the message", async () => {
-    stubMail(500);
-    const { db } = fakeDb({ parent: parent() });
-
-    // The reply is already published; failing the request that published it
-    // would hide it from the moderator while keeping it in the database.
-    await expect(notifyReplyAuthor(env(db), reply)).resolves.toBeUndefined();
+  it("records a failed provider attempt without changing the published reply outcome", async () => {
+    providerStatus = 500;
+    await notifyReplyAuthor(env(), reply);
+    expect(calls.map((mail) => mail.to)).toEqual(["ada@example.test"]);
+    expect(
+      fixture.sqlite
+        .prepare("SELECT category, status FROM mail_send_log")
+        .all(),
+    ).toEqual([{ category: "comment_reply", status: "failure" }]);
   });
 });

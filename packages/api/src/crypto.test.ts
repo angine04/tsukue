@@ -4,6 +4,7 @@ import {
   encryptEmail,
   hashEmail,
   hashIdentifier,
+  hashNotificationEmail,
   normaliseEmail,
 } from "./crypto.js";
 
@@ -49,6 +50,23 @@ describe("hashEmail", () => {
   it("treats addresses differing only in case as one identity", async () => {
     expect(await hashEmail("Me@Example.com", "salt")).toBe(
       await hashEmail("me@example.com", "salt"),
+    );
+  });
+});
+
+describe("hashNotificationEmail", () => {
+  it("normalizes addresses for a stable notification identity", async () => {
+    expect(await hashNotificationEmail(" Me@Example.com ", KEY)).toBe(
+      await hashNotificationEmail("me@example.com", KEY),
+    );
+    expect(await hashNotificationEmail("me@example.com", KEY)).not.toBe(
+      await hashNotificationEmail("other@example.com", KEY),
+    );
+  });
+
+  it("changes identity when the address encryption key changes", async () => {
+    expect(await hashNotificationEmail("me@example.com", KEY)).not.toBe(
+      await hashNotificationEmail("me@example.com", OTHER_KEY),
     );
   });
 });

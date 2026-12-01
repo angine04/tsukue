@@ -21,6 +21,7 @@ A tactile, editorial blog template built with Astro, React, and Hono. Designed t
 - **Comment Thread** — A reader-facing thread and form at the foot of every article sheet, inside the same island, so it works the same whether the card was clicked or the URL was opened directly. Bodies render as plain text with only `http(s)` links linkified; nothing a reader types can become markup
 - **Moderation Dashboard** — A queue at `/admin` for approving, hiding, deleting and marking comments as spam, plus replies published as the site author. Every action is written to an audit log, and the API behind it refuses anything unauthenticated
 - **Newsletter** — Double opt-in requires an explicit confirmation form submission, not an email scanner's GET. Authenticated campaigns snapshot recipients atomically and continue in bounded batches, with persisted delivery outcomes
+- **Reply Notifications** — Published author replies can notify the selected reader, with thread and all-mail unsubscribe links. Newsletter and notification delivery are implemented but **disabled on the live demo and Preview**
 - **SEO** — Canonical URLs, `hreflang` alternates, RSS, sitemap, and robots.txt
 - **Build-Time Content Validation** — Reserved slugs, conflicting routes, duplicate translation pairs, unsupported language tags, and drafts fail the build
 - **CSS-Only Textures** — Paper grain and wood grain drawn with gradients; the site requests no texture images
@@ -29,7 +30,6 @@ A tactile, editorial blog template built with Astro, React, and Hono. Designed t
 ### Planned
 
 - **Reader Replies** — The API and schema support replies one level deep and the dashboard publishes the author's; readers have no reply control yet
-- **Reply notifications** — A reply is stored and displayed, but nobody is emailed about it yet
 
 ## Tech Stack
 
@@ -352,8 +352,67 @@ wrangler d1 migrations apply DB --local
 wrangler d1 migrations apply DB --remote
 ```
 
-The `DB` binding is declared in `wrangler.toml`. Comment storage needs migrations
-`0001`, `0004`; newsletter needs `0002`; the admin audit log needs `0003`.
+The `DB` binding is declared in `wrangler.toml`. Apply **all** numbered
+migrations in order, including `0009` (atomic comment/report admission), `0010`
+(newsletter campaigns), and `0011` (durable comment-notification consent).
+Deploy application changes only after the database schema is ready. These
+commands mutate the selected database; local verification does not apply remote
+migrations automatically.
+
+### Newsletter delivery and consent recovery
+
+Mail remains **off for the demo and Preview**. Do not set `MAIL_PROVIDER`,
+`MAIL_FROM`, `MAIL_ENDPOINT`, `MAIL_TOKEN`, or `ADMIN_EMAIL` there. Nothing needs
+to be enabled to use static reading or comment moderation.
+
+When intentionally enabling mail on another deployment:
+
+- Confirmation links open a no-JavaScript form. Only its POST activates the
+  current pending token; an old confirmation cannot reactivate an unsubscribed
+  address.
+- The dashboard sends one UUID-backed campaign in batches of at most six
+  recipients per API invocation. It stores the UUID and message in this tab's
+  `sessionStorage` before sending. After a network failure or reload, use
+  **Continue campaign** in the same tab; do not create a new campaign as a retry.
+  Closing the tab loses this local recovery handle, not the persisted server
+  campaign. Preserve the ID and original message if continuing through the API.
+- API callers repeat `POST /api/admin/newsletter/send` with the **same**
+  `{ campaignId, subject, body }` until `data.complete`. A different message
+  under the same ID returns `CAMPAIGN_CONFLICT`. Counts are cumulative; later
+  subscribers never join an existing campaign.
+- Already successful recipients are not sent again by continuation. Interrupted
+  handoffs and provider errors become `uncertain` and are not automatically
+  retried: a missing response cannot prove that a provider did not accept mail.
+  Review provider records before any manual resend. A disabled provider creates
+  no new campaign and preserves existing campaigns as `CAMPAIGN_PAUSED`.
+
+Migration `0011` retains old notification opt-outs in a legacy table. While any
+remain, **all comment-reply notifications stay disabled** rather than guessing
+which reader consented. With an authenticated admin session, recover bounded
+pages through:
+
+```js
+let cursor;
+do {
+  const response = await fetch("/api/admin/notifications/migrate-optouts", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ limit: 10, ...(cursor ? { cursor } : {}) }),
+  });
+  const result = await response.json();
+  if (!response.ok || !result.ok) throw new Error(JSON.stringify(result));
+  console.log(result.data); // Counts and cursor only; no plaintext addresses.
+  cursor = result.data.nextCursor;
+} while (cursor);
+```
+
+Run that from the protected site's browser console. Recovery matches the old
+hash to retained encrypted copies in comments, subscribers or mail logs, then
+records stable consent **before** deleting the old row. It can recover those
+rows without the old `HASH_SALT`, but needs the original encryption key.
+Unresolvable rows remain suppressed; do not delete them merely to enable mail.
+Old signed links still require their original salt until their decisions have
+been recorded. New notification links and consent no longer depend on it.
 
 ### Environment Variables
 
@@ -363,40 +422,59 @@ public — the comment form embeds it — and no Function reads it, so it is not
 Pages secret. Without it the comment form is replaced by a notice and no request
 is made to Cloudflare.
 
-Everything else is a runtime secret:
+Keep private values as Pages encrypted secrets, not in source, MDX, or the admin
+page. In **Workers & Pages → your Pages project → Settings → Variables and
+Secrets**, select the **Production** or **Preview** scope deliberately:
+
+| Value                       | Save in Pages as                                    | Purpose / current demo policy                                                          |
+| --------------------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `PUBLIC_TURNSTILE_SITE_KEY` | Ordinary build variable, both scopes                | Public widget key; embedded in the static site                                         |
+| `TURNSTILE_SECRET`          | Encrypted secret, both scopes                       | Server-side verification; submissions fail closed without it                           |
+| `HASH_SALT`                 | Encrypted secret, both scopes                       | Salt for lookup pseudonyms and IP/user-agent hashes                                    |
+| `EMAIL_ENCRYPTION_KEY`      | Encrypted secret, both scopes                       | Base64 32-byte AES-GCM key; also derives stable notification identity/signing material |
+| `ACCESS_TEAM_DOMAIN`        | Ordinary runtime variable, each scope               | Access team domain, without scheme or path                                             |
+| `ACCESS_AUD`                | Ordinary runtime variable, each scope               | Audience of the Access application protecting that environment; see the setup guide    |
+| `ADMIN_TOKEN`               | Local `.dev.vars` only for this deployment          | Development bearer token; leave unset on deployed Access-protected environments        |
+| `MAIL_PROVIDER`             | Ordinary runtime variable **only if enabling mail** | `http` or `resend`; leave absent on the demo and Preview                               |
+| `MAIL_FROM`                 | Ordinary runtime variable **only if enabling mail** | Sender address; leave absent on the demo and Preview                                   |
+| `MAIL_ENDPOINT`             | Encrypted secret if using `http` mail               | JSON endpoint; leave absent on the demo and Preview                                    |
+| `MAIL_TOKEN`                | Encrypted secret if the provider needs one          | Provider credential; leave absent on the demo and Preview                              |
+| `ADMIN_EMAIL`               | Encrypted secret if enabling moderation mail        | Notification recipient; leave absent on the demo and Preview                           |
+
+The current demo intentionally shares D1, `HASH_SALT`, and
+`EMAIL_ENCRYPTION_KEY` across Preview and Production. Configure both scopes with
+the same two values, and restrict Preview using Access. Access dashboard setup
+is still an operator step, not something this repository has applied.
+
+**Redeploy after changing Pages variables or secrets.** They are deployment
+configuration, but these private values are read through Function bindings and
+are not embedded in browser JavaScript.
+
+Save both `HASH_SALT` and `EMAIL_ENCRYPTION_KEY` in a password manager or an
+encrypted backup as well as Pages. They are application data-protection values,
+not per-password salts; the site stores no reader passwords. Losing the
+encryption key makes retained addresses unreadable and prevents recovery of
+their derived notification identities. A new key cannot decrypt old data.
+
+Do not rotate either value by merely replacing it in Pages. `HASH_SALT`
+rotation changes stored email lookups and can split one subscriber into two
+identities unless those hashes are migrated; it does not erase data. Recover
+legacy notification consent before changing its old lookup hashes. Encryption
+key rotation needs coordinated re-encryption **and** consent-identity migration.
+There is no automatic key-rotation command. Keep the existing values during an
+ordinary upgrade; first-time generation, if needed, is:
 
 ```bash
-wrangler pages secret put TURNSTILE_SECRET --project-name=tsukue
-wrangler pages secret put HASH_SALT --project-name=tsukue
-wrangler pages secret put EMAIL_ENCRYPTION_KEY --project-name=tsukue
-wrangler pages secret put ADMIN_EMAIL --project-name=tsukue
-# If using Cloudflare Access instead of a shared token:
-wrangler pages secret put ACCESS_TEAM_DOMAIN --project-name=tsukue
-wrangler pages secret put ACCESS_AUD --project-name=tsukue
-wrangler pages secret put MAIL_ENDPOINT --project-name=tsukue   # if sending mail
-wrangler pages secret put MAIL_TOKEN --project-name=tsukue      # if the endpoint needs one
-wrangler pages secret put MAIL_FROM --project-name=tsukue       # if sending mail
+openssl rand -hex 32    # HASH_SALT
+openssl rand -base64 32 # EMAIL_ENCRYPTION_KEY
 ```
 
-| Variable               | Required                  | Purpose                                                                                                                                                                                  |
-| ---------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `TURNSTILE_SECRET`     | For comments              | Server-side verification. Without it **every submission is refused** — the check fails closed rather than open.                                                                          |
-| `HASH_SALT`            | For comments              | Salt for the IP / user-agent / address lookup hashes. Without it submissions are refused, so a deployment cannot silently skip rate limiting. Rotating it invalidates every stored hash. |
-| `EMAIL_ENCRYPTION_KEY` | For notifications         | Base64 32-byte AES-GCM key. Addresses are hashed for lookup and encrypted for sending; without this key addresses are not stored at all.                                                 |
-| `ACCESS_TEAM_DOMAIN`   | For `/admin`              | Your Access team domain, e.g. `yourteam.cloudflareaccess.com`. With `ACCESS_AUD`, the admin API verifies Cloudflare Access JWTs itself.                                                  |
-| `ACCESS_AUD`           | For `/admin`              | The Access application's Audience tag.                                                                                                                                                   |
-| `ADMIN_TOKEN`          | For `/admin`              | Shared secret accepted as a bearer token. The fallback when Access is not used, and how you reach the admin API locally. Without either, `/api/admin/*` refuses everything.              |
-| `ADMIN_EMAIL`          | For notifications         | Where "a comment is waiting" is sent. Unset means no notification, not a failure.                                                                                                        |
-| `MAIL_PROVIDER`        | For mail                  | Which adapter sends: `http` (any JSON endpoint) or `resend`. Unset means no mail is sent, which is a valid state.                                                                        |
-| `MAIL_FROM`            | For mail                  | The sender every provider needs, e.g. `Tsukue <comments@notify.example.com>`.                                                                                                            |
-| `MAIL_TOKEN`           | For mail                  | The credential, whatever the provider calls it — bearer token for `http`, API key (`re_…`) for `resend`.                                                                                 |
-| `MAIL_ENDPOINT`        | With `MAIL_PROVIDER=http` | The URL that accepts `{ to, from, subject, html, text, headers }` as JSON.                                                                                                               |
-
-Mail is provider-agnostic: all the adapters read the same three variables, so
-choosing a provider is a configuration change and not a code change. Adding one
-that is not listed is an adapter beside the others in `packages/mail/src/providers`
-plus a branch in the factory — the factory refuses an unknown name rather than
-quietly sending nothing.
+Mail is provider-agnostic: `MAIL_PROVIDER` selects an adapter, with
+`MAIL_FROM` and any provider credential supplied at runtime. The `http` adapter
+also needs `MAIL_ENDPOINT`, which accepts `{ to, from, subject, html, text,
+headers }` as JSON. Adding another provider means an adapter beside the others
+in `packages/mail/src/providers` plus a factory branch; unknown names fail
+instead of pretending to send.
 
 For local development the two halves come from different files, because they are
 read at different times. Both have committed examples holding Turnstile's test

@@ -126,6 +126,47 @@ export async function verifyPayload(
   }
   return difference === 0 ? payload : null;
 }
+async function hmacSha256(
+  keyBytes: Uint8Array<ArrayBuffer>,
+  value: string,
+): Promise<Uint8Array> {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    keyBytes,
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  return new Uint8Array(
+    await crypto.subtle.sign("HMAC", key, encoder.encode(value)),
+  );
+}
+
+/**
+ * Stable, domain-separated identity for comment notification consent. Unlike
+ * HASH_SALT this key has the same lifetime as encrypted comment addresses.
+ */
+export async function hashNotificationEmail(
+  email: string,
+  base64Key: string,
+): Promise<string> {
+  const digest = await hmacSha256(
+    fromBase64(base64Key),
+    `tsukue:comment-notification:email-identity:v1\u0000${normaliseEmail(email)}`,
+  );
+  return toHex(digest);
+}
+
+/** Derives signing material reserved for comment notification unsubscribe links. */
+export async function notificationTokenSecret(
+  base64Key: string,
+): Promise<string> {
+  const derived = await hmacSha256(
+    fromBase64(base64Key),
+    "tsukue:comment-notification:unsubscribe-signing:v1",
+  );
+  return toBase64Url(derived);
+}
 
 async function sha256(value: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", encoder.encode(value));
@@ -133,14 +174,12 @@ async function sha256(value: string): Promise<string> {
 }
 
 /**
- * One-way, salted hash for anything that identifies a person — an address, an
- * IP, a user agent.
+ * One-way, salted hash for lookup pseudonyms such as addresses, IPs, and user
+ * agents.
  *
- * The salt is what makes this different from hashing alone: an unsalted hash
- * of an IP address is reversible by enumerating the 4.3 billion of them, which
- * is minutes of work. It also means rotating the salt severs every stored
- * hash from the person it described, which is the intended lever for a
- * deletion request that must not break referential integrity.
+ * Rotating HASH_SALT changes hashes computed from the same values and prevents
+ * matching newly computed hashes to old ones. It does not delete comments,
+ * encrypted addresses, or other data, so it is not a deletion mechanism.
  */
 export async function hashIdentifier(
   value: string,

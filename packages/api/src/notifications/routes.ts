@@ -2,27 +2,40 @@ import { Hono } from "hono";
 import { commentResultPath } from "@tsukue/config";
 import { CommentNotificationTokenQuerySchema } from "@tsukue/schemas";
 import type { ApiEnv } from "../env.js";
-import { recordOptOut } from "./store.js";
-import { readOptOutToken } from "./tokens.js";
+import { recordLegacyOptOut, recordOptOut } from "./store.js";
+import { readLegacyOptOutToken, readOptOutToken } from "./tokens.js";
 
 /** Both scopes are recorded the same way; only the token differs. */
 async function record(
   env: ApiEnv,
   token: string,
 ): Promise<{ ok: true } | { ok: false }> {
+  const encryptionKey = env.EMAIL_ENCRYPTION_KEY;
+  if (!token) return { ok: false };
+
+  if (encryptionKey) {
+    const optOut = await readOptOutToken(token, encryptionKey);
+    if (optOut) {
+      await recordOptOut(env.DB, {
+        ...optOut,
+        createdAt: new Date().toISOString(),
+      });
+      return { ok: true };
+    }
+  }
+
+  // Legacy tokens still need their signing salt. Stored legacy decisions can
+  // later be joined to retained encrypted addresses by the admin migration.
   const salt = env.HASH_SALT;
-  if (!salt || !token) return { ok: false };
-
-  const optOut = await readOptOutToken(token, salt);
-  if (!optOut) return { ok: false };
-
-  await recordOptOut(env.DB, {
-    ...optOut,
+  if (!salt) return { ok: false };
+  const legacyOptOut = await readLegacyOptOutToken(token, salt);
+  if (!legacyOptOut) return { ok: false };
+  await recordLegacyOptOut(env.DB, {
+    ...legacyOptOut,
     createdAt: new Date().toISOString(),
   });
   return { ok: true };
 }
-
 /**
  * The two ways out of reply notifications (AGENTS 15.5).
  *

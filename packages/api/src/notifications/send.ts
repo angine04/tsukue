@@ -1,11 +1,11 @@
-import { SITE_URL, postPath } from "@tsukue/config";
+import { DEFAULT_ROUTE_CONFIG, SITE_URL, postPath } from "@tsukue/config";
 import { replyNotificationTemplate, unsubscribeHeaders } from "@tsukue/mail";
-import { decryptEmail, hashEmail } from "../crypto.js";
+import { decryptEmail, hashNotificationEmail } from "../crypto.js";
 import type { ApiEnv } from "../env.js";
 import { sendLoggedMail } from "../mail/log.js";
 import { getComment } from "../store.js";
 import { commentUnsubscribeUrl } from "./links.js";
-import { isOptedOut } from "./store.js";
+import { hasLegacyOptOuts, isOptedOut } from "./store.js";
 import { optOutToken } from "./tokens.js";
 
 /** What a notification needs to know about the reply that caused it. */
@@ -14,6 +14,8 @@ export interface PublishedReply {
   slug: string;
   lang?: string;
   parentId?: string;
+  /** Comment whose author receives this notification; defaults to parentId. */
+  recipientCommentId?: string;
   authorName: string;
   body: string;
 }
@@ -34,31 +36,44 @@ export async function notifyReplyAuthor(
   env: ApiEnv,
   reply: PublishedReply,
 ): Promise<void> {
-  // A top-level comment replies to nobody.
-  if (!reply.parentId) return;
+  const recipientCommentId = reply.recipientCommentId ?? reply.parentId;
+  if (!recipientCommentId) return;
 
-  const salt = env.HASH_SALT;
   const encryptionKey = env.EMAIL_ENCRYPTION_KEY;
   const from = env.MAIL_FROM ?? env.ADMIN_EMAIL;
-  if (!salt || !encryptionKey || !from) return;
+  if (!encryptionKey || !from) return;
 
   try {
-    const parent = await getComment(env.DB, reply.parentId);
-    if (!parent?.author_email_encrypted) return;
+    const recipient = await getComment(env.DB, recipientCommentId);
+    if (
+      !recipient?.author_email_encrypted ||
+      recipient.author_is_admin === 1 ||
+      (await hasLegacyOptOuts(env.DB))
+    )
+      return;
 
-    // The thread is identified by its root, which is what a reply is stored
-    // against, so unsubscribing from a conversation covers every branch of it.
-    const threadId = parent.parent_id ?? parent.id;
-    const to = await decryptEmail(parent.author_email_encrypted, encryptionKey);
-    const emailHash = await hashEmail(to, salt);
+    // The selected recipient may be a branch comment; suppression stays at the
+    // root so every branch shares the reader's thread decision.
+    const threadId = recipient.parent_id ?? recipient.id;
+    const to = await decryptEmail(
+      recipient.author_email_encrypted,
+      encryptionKey,
+    );
+    const emailHash = await hashNotificationEmail(to, encryptionKey);
 
     if (await isOptedOut(env.DB, { emailHash, threadId })) return;
 
     const threadUrl = commentUnsubscribeUrl(
-      await optOutToken({ emailHash, scope: "thread", threadId }, salt),
+      await optOutToken(
+        { emailHash, scope: "thread", threadId },
+        encryptionKey,
+      ),
     );
     const allUrl = commentUnsubscribeUrl(
-      await optOutToken({ emailHash, scope: "all", threadId: "" }, salt),
+      await optOutToken(
+        { emailHash, scope: "all", threadId: "" },
+        encryptionKey,
+      ),
     );
 
     const result = await sendLoggedMail(env, {
@@ -75,10 +90,6 @@ export async function notifyReplyAuthor(
           threadUnsubscribeUrl: threadUrl,
           allUnsubscribeUrl: allUrl,
         }),
-        // The header offers the broad one: a mailbox provider's one-click
-        // button reads as "stop sending me this kind of mail", and the
-        // narrower link is in the body for a reader who wants only this
-        // thread to go quiet.
         headers: unsubscribeHeaders(allUrl),
       },
     });
@@ -102,5 +113,5 @@ export async function notifyReplyAuthor(
  * comment was made from.
  */
 function postUrlFor(reply: PublishedReply): string {
-  return `${SITE_URL}${postPath({ slug: reply.slug, lang: reply.lang ?? "en" })}`;
+  return `${SITE_URL}${postPath({ slug: reply.slug, lang: reply.lang ?? DEFAULT_ROUTE_CONFIG.defaultLang })}`;
 }

@@ -12,6 +12,7 @@ import { authenticateAdmin, isSameOrigin, type AdminAuthEnv } from "./auth.js";
 import type { ApiEnv } from "../env.js";
 import { notifyReplyAuthor } from "../notifications/send.js";
 import { registerNewsletterAdminRoutes } from "../newsletter/admin.js";
+import { registerNotificationAdminRoutes } from "../notifications/admin.js";
 import {
   attachReportCounts,
   countByStatus,
@@ -227,6 +228,7 @@ export function createAdminApp() {
           slug: existing.slug,
           lang: existing.lang ?? undefined,
           parentId: existing.parent_id,
+          recipientCommentId: id,
           authorName: existing.author_name,
           body: existing.body,
         });
@@ -302,8 +304,14 @@ export function createAdminApp() {
     const rootId = await resolveReplyParent(c.env.DB, {
       parentId: id,
       slug: parent.slug,
+      lang: parent.lang ?? undefined,
     });
-
+    if (!rootId) {
+      return c.json(
+        fail("INVALID_REQUEST", "That comment is no longer available."),
+        400,
+      );
+    }
     const now = new Date().toISOString();
     const replyId = crypto.randomUUID();
 
@@ -311,7 +319,7 @@ export function createAdminApp() {
       id: replyId,
       slug: parent.slug,
       lang: parent.lang ?? undefined,
-      parentId: rootId ?? id,
+      parentId: rootId,
       authorName: AUTHOR_NAME,
       body,
       status: "approved",
@@ -337,7 +345,8 @@ export function createAdminApp() {
       id: replyId,
       slug: parent.slug,
       lang: parent.lang ?? undefined,
-      parentId: rootId ?? id,
+      parentId: rootId,
+      recipientCommentId: id,
       authorName: AUTHOR_NAME,
       body,
     });
@@ -352,6 +361,7 @@ export function createAdminApp() {
   // and are registered onto this app, so they cannot drift out from behind the
   // middleware above.
   registerNewsletterAdminRoutes(app);
+  registerNotificationAdminRoutes(app);
 
   return app;
 }

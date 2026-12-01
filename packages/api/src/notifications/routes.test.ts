@@ -1,171 +1,118 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ApiEnv, D1Database } from "../env.js";
+import { readFileSync, readdirSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { ApiEnv } from "../env.js";
 import { createCommentsApp } from "../routes.js";
+import { signPayload } from "../crypto.js";
+import { createTestD1, type TestD1 } from "../test/d1.js";
 import { optOutToken } from "./tokens.js";
 
-const SALT = "test-salt";
-
-/** A D1 stand-in that records every statement, so a test can see what was written. */
-function fakeDb() {
-  const writes: Array<{ sql: string; values: unknown[] }> = [];
-
-  const db = {
-    prepare(sql: string) {
-      return {
-        bind(...values: unknown[]) {
-          return {
-            async first() {
-              return null;
-            },
-            async all() {
-              return { results: [], success: true };
-            },
-            async run() {
-              writes.push({ sql, values });
-              return { results: [], success: true };
-            },
-          };
-        },
-      };
-    },
-  } as unknown as D1Database;
-
-  return { db, writes };
+const KEY = btoa(
+  String.fromCharCode(...Array.from({ length: 32 }, (_, index) => index + 1)),
+);
+const SALT = "old-salt";
+let fixture: TestD1;
+beforeEach(() => {
+  fixture = createTestD1();
+  const migrations = new URL("../../../../migrations/", import.meta.url);
+  for (const name of readdirSync(migrations)
+    .filter((name) => name.endsWith(".sql"))
+    .sort())
+    fixture.exec(readFileSync(new URL(name, migrations), "utf8"));
+});
+afterEach(() => fixture.close());
+function env(overrides: Partial<ApiEnv> = {}): ApiEnv {
+  return {
+    DB: fixture.DB,
+    HASH_SALT: SALT,
+    EMAIL_ENCRYPTION_KEY: KEY,
+    ...overrides,
+  };
+}
+function request(token: string, method = "GET", config = env()) {
+  return createCommentsApp().request(
+    `/comments/unsubscribe?token=${encodeURIComponent(token)}`,
+    { method },
+    config,
+  );
+}
+function decisions(legacy = false) {
+  const table = legacy
+    ? "comment_notification_optouts_legacy"
+    : "comment_notification_optouts";
+  return fixture.sqlite
+    .prepare(`SELECT email_hash, scope, thread_id FROM ${table}`)
+    .all();
 }
 
-const env = (db: D1Database): ApiEnv => ({ DB: db, HASH_SALT: SALT });
-
-const threadToken = () =>
-  optOutToken(
-    { emailHash: "abc123", scope: "thread", threadId: "comment-1" },
-    SALT,
-  );
-
-const allToken = () =>
-  optOutToken({ emailHash: "abc123", scope: "all", threadId: "" }, SALT);
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
-
-describe("GET /comments/unsubscribe", () => {
-  it("records a thread opt-out and sends the reader to the receipt", async () => {
-    const { db, writes } = fakeDb();
-
-    const response = await createCommentsApp().request(
-      `/comments/unsubscribe?token=${await threadToken()}`,
-      undefined,
-      env(db),
+describe("comment notification unsubscribe", () => {
+  it("records the signed thread decision even after HASH_SALT rotation", async () => {
+    const token = await optOutToken(
+      { emailHash: "reader-hash", scope: "thread", threadId: "root" },
+      KEY,
     );
-
+    const response = await request(
+      token,
+      "GET",
+      env({ HASH_SALT: "new-salt" }),
+    );
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toBe("/comments/unsubscribed");
-    expect(writes).toHaveLength(1);
-    // scope and thread are bound, so the row can only mean one conversation.
-    expect(writes[0].values).toContain("thread");
-    expect(writes[0].values).toContain("comment-1");
+    expect(decisions()).toEqual([
+      { email_hash: "reader-hash", scope: "thread", thread_id: "root" },
+    ]);
   });
 
-  it("records a blanket opt-out", async () => {
-    const { db, writes } = fakeDb();
-
-    await createCommentsApp().request(
-      `/comments/unsubscribe?token=${await allToken()}`,
-      undefined,
-      env(db),
+  it("accepts mailbox-provider one-click retries without duplicating all-mail consent", async () => {
+    const token = await optOutToken(
+      { emailHash: "reader-hash", scope: "all", threadId: "" },
+      KEY,
     );
-
-    expect(writes).toHaveLength(1);
-    expect(writes[0].values).toContain("all");
-    expect(writes[0].values).toContain("");
+    const responses = await Promise.all([
+      request(token, "POST"),
+      request(token, "POST"),
+    ]);
+    expect(responses.map((response) => response.status)).toEqual([200, 200]);
+    expect(decisions()).toEqual([
+      { email_hash: "reader-hash", scope: "all", thread_id: "" },
+    ]);
   });
 
-  it("writes nothing and says so when the token is not ours", async () => {
-    const { db, writes } = fakeDb();
+  it("preserves an old signed link in legacy storage until its identity can be recovered", async () => {
+    const response = await request(await signPayload("old-hash|all|", SALT));
+    expect(response.headers.get("location")).toBe("/comments/unsubscribed");
+    expect(decisions()).toEqual([]);
+    expect(decisions(true)).toEqual([
+      { email_hash: "old-hash", scope: "all", thread_id: "" },
+    ]);
+  });
 
-    const response = await createCommentsApp().request(
-      "/comments/unsubscribe?token=not-a-token",
-      undefined,
-      env(db),
+  it("does not record forged or overlong tokens", async () => {
+    const valid = await optOutToken(
+      { emailHash: "reader-hash", scope: "all", threadId: "" },
+      KEY,
     );
+    for (const token of [`${valid}tampered`, "x".repeat(257)]) {
+      expect((await request(token)).headers.get("location")).toBe(
+        "/comments/invalid",
+      );
+      expect((await request(token, "POST")).status).toBe(404);
+    }
+    expect(decisions()).toEqual([]);
+    expect(decisions(true)).toEqual([]);
+  });
 
+  it("cannot accept a new link without its encryption-derived signing key", async () => {
+    const token = await optOutToken(
+      { emailHash: "reader-hash", scope: "all", threadId: "" },
+      KEY,
+    );
+    const response = await request(
+      token,
+      "GET",
+      env({ EMAIL_ENCRYPTION_KEY: undefined }),
+    );
     expect(response.headers.get("location")).toBe("/comments/invalid");
-    expect(writes).toEqual([]);
-  });
-
-  it("writes nothing when the deployment has no salt to check with", async () => {
-    const { db, writes } = fakeDb();
-
-    const response = await createCommentsApp().request(
-      `/comments/unsubscribe?token=${await allToken()}`,
-      undefined,
-      { DB: db } as ApiEnv,
-    );
-
-    expect(response.headers.get("location")).toBe("/comments/invalid");
-    expect(writes).toEqual([]);
-  });
-
-  it("redirects an over-long token without attempting verification", async () => {
-    const { db, writes } = fakeDb();
-
-    const response = await createCommentsApp().request(
-      `/comments/unsubscribe?token=${"x".repeat(257)}`,
-      undefined,
-      env(db),
-    );
-
-    expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toBe("/comments/invalid");
-    expect(writes).toEqual([]);
-  });
-});
-
-describe("POST /comments/unsubscribe", () => {
-  it("accepts the one-click a mailbox provider sends", async () => {
-    const { db, writes } = fakeDb();
-
-    const response = await createCommentsApp().request(
-      `/comments/unsubscribe?token=${await allToken()}`,
-      { method: "POST", body: "List-Unsubscribe=One-Click" },
-      env(db),
-    );
-
-    expect(response.status).toBe(200);
-    expect(writes).toHaveLength(1);
-  });
-
-  it("answers 200 for a token that was already used, because providers retry", async () => {
-    const { db } = fakeDb();
-    const token = await allToken();
-
-    const first = await createCommentsApp().request(
-      `/comments/unsubscribe?token=${token}`,
-      { method: "POST" },
-      env(db),
-    );
-    const second = await createCommentsApp().request(
-      `/comments/unsubscribe?token=${token}`,
-      { method: "POST" },
-      env(db),
-    );
-
-    // The insert ignores duplicates, so a repeat is a no-op rather than an
-    // error — a provider that gets a 4xx will try again.
-    expect(first.status).toBe(200);
-    expect(second.status).toBe(200);
-  });
-
-  it("refuses a token that is not ours", async () => {
-    const { db, writes } = fakeDb();
-
-    const response = await createCommentsApp().request(
-      "/comments/unsubscribe?token=not-a-token",
-      { method: "POST" },
-      env(db),
-    );
-
-    expect(response.status).toBe(404);
-    expect(writes).toEqual([]);
+    expect(decisions()).toEqual([]);
+    expect(decisions(true)).toEqual([]);
   });
 });

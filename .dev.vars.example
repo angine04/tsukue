@@ -5,8 +5,8 @@
 # Wrangler reads this in place of the deployed secrets, and `wrangler pages dev`
 # reads it from the repository root, which is where the functions live. In
 # production the same names are set with `wrangler pages secret put`. Nothing in
-# this file is a real credential: it holds Turnstile's documented test pair and
-# placeholder values, so a clone can run the API and the test suite offline.
+# this file is a real credential: it holds Turnstile's documented test secret and
+# placeholder local values. Turnstile siteverify still needs a network connection.
 #
 # The Turnstile test pair needs no account:
 #   1x0000000000000000000000000000000AA  always passes

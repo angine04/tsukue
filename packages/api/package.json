@@ -22,6 +22,7 @@
     "@tsukue/schemas": "workspace:*",
     "@tsukue/types": "workspace:*",
     "hono": "^4.12.23",
+    "jose": "^6.2.18",
     "zod": "^3.25.76"
   },
   "devDependencies": {

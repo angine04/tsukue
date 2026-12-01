@@ -9,6 +9,7 @@ import {
 import type { CommentStatus as CommentStatusValue } from "@tsukue/types";
 import { AUTHOR_NAME } from "@tsukue/config";
 import { authenticateAdmin, isSameOrigin, type AdminAuthEnv } from "./auth.js";
+import type { ApiEnv } from "../env.js";
 import { notifyReplyAuthor } from "../notifications/send.js";
 import { registerNewsletterAdminRoutes } from "../newsletter/admin.js";
 import {
@@ -60,13 +61,13 @@ export interface AdminVariables {
  * checks declared here.
  */
 export type AdminApp = Hono<{
-  Bindings: AdminAuthEnv;
+  Bindings: ApiEnv & AdminAuthEnv;
   Variables: AdminVariables;
 }>;
 
 export function createAdminApp() {
   const app: AdminApp = new Hono<{
-    Bindings: AdminAuthEnv;
+    Bindings: ApiEnv & AdminAuthEnv;
     Variables: AdminVariables;
   }>();
 

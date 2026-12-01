@@ -2,7 +2,7 @@
 
 A tactile, editorial blog template built with Astro, React, and Hono. Designed to feel like a physical desk with paper cards scattered across a wooden surface — warm, material, and distinctly personal.
 
-**[Live Demo →](https://tsukue.angine.tech)** (placeholder)
+**[Live Demo →](https://tsukue.angine.tech)**
 
 ---
 
@@ -89,10 +89,9 @@ export const AUTHOR_NAME = "Your Name";
 export const AUTHOR_ROLE = "Writer & Engineer";
 ```
 
-These five constants are the whole of your site's identity in code: they feed
-the wordmark, the About name card, page titles, canonical URLs, the sitemap and
-RSS. Nothing else in the repository names your site — which means a fork is
-this file plus the two Cloudflare resource names below.
+These constants feed the wordmark, About card, page titles, canonical URLs,
+sitemap and RSS. A fork must also change the Pages/D1 identifiers in
+`wrangler.toml` and the `--project-name` argument in the root `deploy:cf` script.
 
 ### 3. Add your content
 
@@ -149,8 +148,8 @@ to connect, which the comment section tolerates rather than breaking the page.
 ### 5. Build for production
 
 ```bash
-# Build the static site (includes API functions)
-pnpm build:web
+# Build and validate the static site; Pages/Wrangler bundles Functions at deploy
+pnpm build
 ```
 
 ---
@@ -168,7 +167,7 @@ tsukue/
 │   ├── config/           # Routes, i18n, site metadata
 │   ├── schemas/          # Zod validation schemas
 │   ├── types/            # TypeScript types
-│   ├── comments/         # Comment API, D1 queries, Turnstile, hashing
+│   ├── api/              # Comment/admin/newsletter APIs, D1, validation, crypto
 │   └── mail/             # Mail provider abstraction
 ├── migrations/           # D1 database migrations
 └── wrangler.toml         # Cloudflare Pages configuration
@@ -311,21 +310,27 @@ pnpm deploy:cf
 `/admin` and `/api/admin/*` must both be covered. Covering only the page leaves
 the API reachable — the dashboard is just a client for it:
 
-1. Cloudflare dashboard → **Zero Trust → Access → Applications → Add an
-   application → Self-hosted**.
-2. Add two paths on your domain: `/admin` and `/api/admin/*`.
-3. Add a policy allowing only your email address.
-4. Copy the application's **Audience tag** into `ACCESS_AUD`, and your team
-   domain into `ACCESS_TEAM_DOMAIN`.
+See [Cloudflare Access setup](./CLOUDFLARE_ACCESS.md) for the dashboard checklist
+covering private previews, production admin routes, Pages variables, and
+verification. Access setup is pending and does not block local development;
+deployed admin operations remain unavailable until authentication is configured.
 
-The API verifies the Access JWT itself rather than trusting that the request
-arrived through Access, so a route left uncovered is refused rather than
-treated as authenticated. It checks the signature, the issuer, the expiry and
-the audience, and it will not accept an `alg: none` token.
+The API verifies Access JWTs with `jose`, restricting the algorithm to RS256 and
+checking the signature, issuer, audience, required expiry, and any `nbf` claim.
+It does not trust an identity merely because a request reached the Function.
 
-Without `ACCESS_TEAM_DOMAIN` it falls back to `ADMIN_TOKEN`; without either it
-**refuses every admin request**, which is deliberate — an admin API that is
-open because authentication was never finished is the worst default.
+Authentication is a replaceable boundary: `admin/identity.ts` defines the
+provider-neutral result, `admin/cloudflare-access.ts` owns Access headers and
+verification, and `admin/auth.ts` selects the configured authentication method.
+Moderation handlers consume only the authorised actor, not Cloudflare claims.
+Replacing Access later also requires an explicit admin admission policy and
+review of session/CSRF handling; a valid login alone must not grant admin access.
+
+Configuring either Access variable requires **both** `ACCESS_TEAM_DOMAIN` and
+`ACCESS_AUD`. Incomplete configuration or failed verification never falls back
+to `ADMIN_TOKEN`. With neither Access variable set, the shared token remains
+available for local development. With no authentication configured, the API
+**refuses every admin request**.
 
 ### Database Setup
 

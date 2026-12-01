@@ -6,6 +6,7 @@ export * from "./store.js";
 export * from "./turnstile.js";
 export * from "./routes.js";
 export * from "./admin/auth.js";
+export * from "./admin/identity.js";
 export * from "./admin/routes.js";
 export * from "./newsletter/links.js";
 export * from "./newsletter/store.js";

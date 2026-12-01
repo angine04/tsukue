@@ -12,10 +12,10 @@ binding = "DB"
 database_name = "tsukue-db"
 database_id = "2e720ba8-f620-4cf6-8a22-2dbff097c614"
 
-# Only one database, so preview deployments bind the same one as production.
-# That matters once comments are live: a preview deploy would read and write
-# production data. Give preview its own database and an [env.preview] override
-# before relying on preview deployments.
+# This demo intentionally shares D1 between Preview and Production.
+# Both environments read/write the same rows; restrict Preview through Pages
+# Access (dashboard configuration, not enforced here). A future deployment that
+# needs data isolation should bind a separate Preview database.
 
 # KV namespace binding (uncomment after creating KV namespace)
 # [[kv_namespaces]]

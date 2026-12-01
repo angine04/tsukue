@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { authenticateAdmin, isSameOrigin, type HeaderSource } from "./auth.js";
+import { authenticateAdmin, isSameOrigin } from "./auth.js";
+import type { HeaderSource } from "./identity.js";
 
 function request(headers: Record<string, string>): HeaderSource {
   const lower = new Map(
@@ -17,7 +18,6 @@ describe("authenticateAdmin with a shared token", () => {
       { ADMIN_TOKEN: "s3cret" } as never,
     );
     expect(result.ok).toBe(true);
-    if (result.ok) expect(result.method).toBe("token");
   });
 
   it("refuses a wrong token", async () => {
@@ -166,7 +166,7 @@ async function accessCase(
     token,
     fetchImpl,
     jwk,
-    env: { ACCESS_TEAM_DOMAIN: teamDomain, ACCESS_AUD: aud } as never,
+    env: { ACCESS_TEAM_DOMAIN: teamDomain, ACCESS_AUD: aud },
   };
 }
 
@@ -174,7 +174,7 @@ function accessEnv() {
   return {
     ACCESS_TEAM_DOMAIN: "team.cloudflareaccess.com",
     ACCESS_AUD: "aud-tag",
-  } as never;
+  };
 }
 
 describe("authenticateAdmin with Cloudflare Access", () => {
@@ -189,7 +189,6 @@ describe("authenticateAdmin with Cloudflare Access", () => {
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.actor).toBe("me@example.com");
-      expect(result.method).toBe("access");
     }
   });
 
@@ -244,7 +243,7 @@ describe("authenticateAdmin with Cloudflare Access", () => {
     expect(result.ok).toBe(false);
   });
 
-  it("refuses an unsigned (alg: none) token without even fetching keys", async () => {
+  it("refuses an unsigned (alg: none) token", async () => {
     // The classic JWT bypass: `alg: none` with an empty signature. A verifier
     // that trusts the algorithm named in the header accepts it.
     const b64 = (value: string) =>
@@ -268,7 +267,6 @@ describe("authenticateAdmin with Cloudflare Access", () => {
       { fetchImpl: fetchImpl as unknown as typeof fetch, now: () => NOW },
     );
     expect(result.ok).toBe(false);
-    expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   it("refuses a request with no assertion at all", async () => {
@@ -293,8 +291,121 @@ describe("authenticateAdmin with Cloudflare Access", () => {
       { fetchImpl: fetchImpl as unknown as typeof fetch, now: () => NOW },
     );
 
-    expect(result.ok).toBe(true);
-    if (result.ok) expect(result.method).toBe("access");
+    expect(result).toEqual({ ok: true, actor: "me@example.com" });
+  });
+
+  it("does not fall back to a shared token when Access rejects the request", async () => {
+    const result = await authenticateAdmin(
+      request({ authorization: "Bearer leftover" }),
+      { ...accessEnv(), ADMIN_TOKEN: "leftover" },
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.status).toBe(401);
+  });
+
+  it.each([
+    { ACCESS_TEAM_DOMAIN: "partial.cloudflareaccess.com" },
+    { ACCESS_AUD: "aud-tag" },
+  ])(
+    "rejects incomplete Access configuration instead of using a shared token: %j",
+    async (partial) => {
+      const result = await authenticateAdmin(
+        request({ authorization: "Bearer leftover" }),
+        { ...partial, ADMIN_TOKEN: "leftover" } as never,
+      );
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.status).toBe(500);
+    },
+  );
+
+  it.each([
+    { exp: undefined },
+    { nbf: Math.floor(NOW / 1000) + 60 },
+    { email: undefined, sub: undefined },
+    { email: { name: "not-an-identity" } },
+  ])(
+    "rejects missing expiry, future validity or unusable identity: %j",
+    async (claims) => {
+      const { token, fetchImpl, env } = await accessCase(claims);
+      const result = await authenticateAdmin(
+        request({ "cf-access-jwt-assertion": token }),
+        env,
+        { fetchImpl: fetchImpl as unknown as typeof fetch, now: () => NOW },
+      );
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.status).toBe(401);
+    },
+  );
+
+  it("refuses access if the signing keys cannot be fetched", async () => {
+    const { token, env } = await accessCase();
+    const result = await authenticateAdmin(
+      request({ "cf-access-jwt-assertion": token }),
+      env,
+      {
+        fetchImpl: vi.fn().mockRejectedValue(new Error("Unavailable")),
+        now: () => NOW,
+      },
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.status).toBe(401);
+  });
+
+  it("accepts an audience array containing this application and a subject identity", async () => {
+    const { token, fetchImpl, env } = await accessCase({
+      aud: ["another-app", "aud-tag"],
+      email: undefined,
+      sub: "administrator-id",
+    });
+    const result = await authenticateAdmin(
+      request({ "cf-access-jwt-assertion": token }),
+      env,
+      { fetchImpl: fetchImpl as unknown as typeof fetch, now: () => NOW },
+    );
+    expect(result).toEqual({ ok: true, actor: "administrator-id" });
+  });
+
+  it("recognises a rotated signing key after the resolver cooldown", async () => {
+    const { token, jwk, env } = await accessCase();
+    const rotated = await signAccessToken(
+      {
+        aud: env.ACCESS_AUD,
+        iss: `https://${env.ACCESS_TEAM_DOMAIN}`,
+        exp: Math.floor(NOW / 1000) + 600,
+        email: "me@example.com",
+      },
+      { kid: "rotated-key" },
+    );
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jwksResponse(jwk))
+      .mockResolvedValueOnce(jwksResponse(rotated.jwk));
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(NOW);
+      const options = {
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+        now: Date.now,
+      };
+      expect(
+        await authenticateAdmin(
+          request({ "cf-access-jwt-assertion": token }),
+          env,
+          options,
+        ),
+      ).toEqual({ ok: true, actor: "me@example.com" });
+
+      vi.setSystemTime(NOW + 31_000);
+      expect(
+        await authenticateAdmin(
+          request({ "cf-access-jwt-assertion": rotated.token }),
+          env,
+          options,
+        ),
+      ).toEqual({ ok: true, actor: "me@example.com" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("fetches the team's keys once, not on every request", async () => {
@@ -342,6 +453,15 @@ describe("isSameOrigin", () => {
     );
     expect(result.ok).toBe(false);
   });
+
+  it.each(["http://tsukue.test", "https://tsukue.test:8443"])(
+    "refuses a different scheme or port: %s",
+    (origin) => {
+      expect(
+        isSameOrigin(request({ origin }), "https://tsukue.test/api/x").ok,
+      ).toBe(false);
+    },
+  );
 
   it("refuses a lookalike host", () => {
     for (const origin of [

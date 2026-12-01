@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 import { COMMENT_REPLY_MAX_LENGTH } from "@tsukue/schemas";
 import { createAdminApp } from "./routes.js";
 import type { AdminAuthEnv } from "./auth.js";
+import type { ApiEnv } from "../env.js";
 
-const env = { ADMIN_TOKEN: "admin-token" } as AdminAuthEnv;
+const env = { ADMIN_TOKEN: "admin-token" } as ApiEnv & AdminAuthEnv;
 const headers = { Authorization: "Bearer admin-token" };
 
 function request(path: string, init?: RequestInit) {

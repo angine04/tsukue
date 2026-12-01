@@ -22,35 +22,128 @@ test.describe("the desk", () => {
 
   test("moves the focus with the arrow keys", async ({ page }) => {
     await page.goto("/");
+    await page.locator('.desk-rail-wrap[data-desk-entry="complete"]').waitFor();
 
     const focused = page.locator('.desk-card[aria-current="true"]');
     const before = await focused.getAttribute("href");
 
-    await page.locator(".desk-card").first().focus();
+    await focused.focus();
     await page.keyboard.press("ArrowRight");
 
     await expect.poll(() => focused.getAttribute("href")).not.toBe(before);
   });
 
-  test("opens the focused card into a sheet, and Escape closes it", async ({
+  test("preserves the card's actual pose when opening and closing", async ({
     page,
   }) => {
     await page.goto("/");
+    await page.waitForFunction(
+      () => !document.querySelector("astro-island[ssr]"),
+    );
+    await page.locator('.desk-rail-wrap[data-desk-entry="complete"]').waitFor();
+    const target = await page
+      .locator('.desk-card[data-kind="article"]')
+      .evaluateAll(
+        (cards) =>
+          cards
+            .map((card) => ({
+              index: Number(
+                card.closest("[data-slot]")?.getAttribute("data-slot"),
+              ),
+              href: card.getAttribute("href")!,
+              rotation: Math.abs(
+                Number.parseFloat(
+                  getComputedStyle(card).getPropertyValue("--card-rotation"),
+                ),
+              ),
+            }))
+            .sort((a, b) => b.rotation - a.rotation)[0],
+      );
+    await page.locator(".desk-dot").nth(target.index).click();
+    const card = page.locator(
+      `.desk-card[href=${JSON.stringify(target.href)}]`,
+    );
+    await expect
+      .poll(() =>
+        card.evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          const rail = element.closest(".desk-rail")!.getBoundingClientRect();
+          return Math.abs(box.x + box.width / 2 - rail.x - rail.width / 2);
+        }),
+      )
+      .toBeLessThan(2);
+    await card.focus();
 
-    await page.locator(".desk-card").first().focus();
+    const opening = page.evaluate(
+      () =>
+        new Promise<{
+          source: { angle: number; width: number; height: number };
+          first: { angle: number; width: number; height: number };
+        }>((resolve) => {
+          const pose = (element: HTMLElement) => {
+            const matrix = new DOMMatrixReadOnly(
+              getComputedStyle(element).transform,
+            );
+            return {
+              angle: (Math.atan2(matrix.b, matrix.a) * 180) / Math.PI,
+              width: element.offsetWidth * Math.hypot(matrix.a, matrix.b),
+              height: element.offsetHeight * Math.hypot(matrix.c, matrix.d),
+            };
+          };
+          const source = pose(
+            document.querySelector<HTMLElement>(
+              '.desk-card[aria-current="true"]',
+            )!,
+          );
+          const sample = () => {
+            const sheet = document.querySelector<HTMLElement>(
+              "dialog[open] .article-sheet",
+            );
+            if (sheet) resolve({ source, first: pose(sheet) });
+            else requestAnimationFrame(sample);
+          };
+          requestAnimationFrame(sample);
+        }),
+    );
     await page.keyboard.press("Enter");
-    await expect(page.locator(".article-sheet-overlay")).toBeVisible();
+    const { source, first } = await opening;
+    expect(Math.abs(first.angle - source.angle)).toBeLessThan(0.2);
+    expect(Math.abs(first.width - source.width)).toBeLessThan(2);
+    expect(Math.abs(first.height - source.height)).toBeLessThan(2);
+    await expect
+      .poll(() =>
+        page.locator(".article-sheet").evaluate((element) => {
+          const matrix = new DOMMatrixReadOnly(
+            getComputedStyle(element).transform,
+          );
+          return Math.abs((Math.atan2(matrix.b, matrix.a) * 180) / Math.PI);
+        }),
+      )
+      .toBeLessThan(0.05);
 
     await page.keyboard.press("Escape");
     await expect(page.locator(".article-sheet-overlay")).toHaveCount(0);
+    await expect
+      .poll(() =>
+        card.evaluate((element, angle) => {
+          const matrix = new DOMMatrixReadOnly(
+            getComputedStyle(element).transform,
+          );
+          return Math.abs(
+            (Math.atan2(matrix.b, matrix.a) * 180) / Math.PI - angle,
+          );
+        }, source.angle),
+      )
+      .toBeLessThan(0.05);
   });
 
   test("Back collapses the article and Forward brings it back", async ({
     page,
   }) => {
     await page.goto("/");
+    await page.locator('.desk-rail-wrap[data-desk-entry="complete"]').waitFor();
 
-    await page.locator(".desk-card").first().focus();
+    await page.locator('.desk-card[aria-current="true"]').focus();
     await page.keyboard.press("Enter");
     await expect(page.locator(".article-sheet-overlay")).toBeVisible();
     // Opening a card is a navigation, so the browser's own history is the

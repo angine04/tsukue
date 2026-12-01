@@ -6,16 +6,27 @@
   z-index: 0;
   min-height: 100vh;
   padding: var(--desk-pad-y) var(--desk-pad-x);
+  isolation: isolate;
   background-color: var(--color-desk-base);
-  /* The grain tile is layered over the gradient planks. It used to be a
-     viewport-sized fixed pseudo-element carrying a live feTurbulence filter
-     and a multiply blend — a second full-screen filtered layer to keep
-     compositing on every frame. As a repeating tile it is rasterised once. */
   background-image: var(--wood-tile), var(--desk-texture-image);
   background-blend-mode: normal;
   background-repeat: repeat;
   background-size:
     var(--wood-tile-size), auto, auto, auto, auto, auto, auto, auto;
+}
+
+.desk-lighting-canvas {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.desk[data-desk-renderer="shader"] .desk-lighting-canvas {
+  visibility: visible;
 }
 
 /*
@@ -43,7 +54,7 @@
   top: var(--desk-pad-y);
   right: 0;
   left: 0;
-  z-index: 2;
+  z-index: 3;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -80,10 +91,37 @@
 }
 
 .desk-nav a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.35rem 0.25rem;
   font-family: var(--font-sans);
   font-size: 0.95rem;
   color: var(--color-desk-ink);
   text-decoration: none;
+}
+.desk-nav button {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.35rem 0.25rem;
+  border: 0;
+  background: transparent;
+  font-family: var(--font-sans);
+  font-size: 0.95rem;
+  color: var(--color-desk-ink);
+  opacity: 0.78;
+  cursor: pointer;
+}
+
+.desk-nav button:hover,
+.desk-nav button:focus-visible {
+  text-decoration: underline;
+}
+
+.desk-nav button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }
 
 .desk-nav a:hover,
@@ -95,8 +133,58 @@
 
 .desk-rail-wrap {
   position: relative;
+  z-index: 2;
   flex: 1;
   min-height: 0;
+  /* Free overscroll moves the scrollport itself, not the document viewport. */
+  overflow: clip;
+}
+
+/* A finite SSR gate prevents a pre-hydration paper flash. With scripts disabled
+   it never applies; if hydration fails, the static desk appears after 1.4s. */
+@keyframes desk-entry-fallback {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes desk-entry-hit-fallback {
+  from {
+    pointer-events: none;
+  }
+  to {
+    pointer-events: auto;
+  }
+}
+
+@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+  .desk-rail-wrap[data-desk-entry="pending"] .desk-card,
+  .desk-rail-wrap[data-desk-entry="pending"] .desk-rail-bottom,
+  .desk:has(.desk-rail-wrap[data-desk-entry="pending"]) .desk-lighting-canvas {
+    animation: desk-entry-fallback 1.4s step-end both;
+  }
+
+  .desk-rail-wrap[data-desk-entry="pending"] .desk-card {
+    animation:
+      desk-entry-fallback 1.4s step-end both,
+      desk-entry-hit-fallback 1.4s step-end both;
+  }
+
+  .desk-rail-wrap[data-desk-entry="pending"] .desk-dot {
+    animation: desk-entry-hit-fallback 1.4s step-end both;
+  }
+
+  .desk-rail-wrap[data-desk-entry="playing"] .desk-rail-bottom {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .desk-rail-bottom {
+    transition: opacity 160ms ease-out;
+  }
 }
 
 /*
@@ -105,15 +193,22 @@
  * being the viewport itself. As a flex child it would stop short above the
  * controls and hint, and clip card shadows against a visible edge.
  *
- * Deliberately no `scroll-snap-type`: snapping re-applies synchronously to
- * every programmatic scrollLeft write, which silently swallowed the whole
- * wheel handler (ten wheel steps moved the rail 0px). The rail snaps to the
- * focused card from JS once a gesture settles instead.
+ * Wheel input must not use scroll snapping: snapping re-applies to each
+ * scrollLeft write and swallows short wheel steps. Native touch gestures
+ * enable it separately, independently of the viewport's layout breakpoint.
  *
  * Staying positioned also matters for the maths: slot.offsetLeft resolves
  * against the nearest positioned ancestor, and without that it picks up the
  * desk's padding and every centring calculation lands a padding-width off.
  */
+/* The offset belongs only to the scrollport; do not invalidate every card's
+   inherited style on every input packet and recoil frame. */
+@property --rail-edge-x {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 .desk-rail {
   position: absolute;
   inset: 0;
@@ -143,7 +238,9 @@
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
-  overscroll-behavior-x: none;
+  /* Keep native touch boundary feedback without chaining into page navigation. */
+  overscroll-behavior-x: contain;
+  transform: translate3d(var(--rail-edge-x, 0px), 0, 0);
 }
 
 .desk-rail::-webkit-scrollbar {
@@ -161,18 +258,8 @@
 
   position: relative;
   flex: 0 0 auto;
-  /* Focused card gets pushed away from neighbors (positive margin) to prevent
-     text overlap. All other cards maintain full overlap for the scattered desk
-     aesthetic. Scale rail-x by 3 before squaring to create a sharp cutoff:
-     margin drops from +12.8px to -12.8px between rail-x 0.0 and 0.6. */
-  margin-inline: clamp(
-    calc(var(--card-overlap) / -2),
-    calc(
-      var(--card-overlap) / 2 * 3 *
-        (1 - var(--rail-x, 0) * 3 * var(--rail-x, 0) * 3)
-    ),
-    calc(var(--card-overlap) / 2 * 3)
-  );
+  /* Clearance is a card transform, never a feedback loop in rail layout. */
+  margin-inline: calc(var(--card-overlap) / -2);
 }
 
 /* Controls and hint share one overlaid stack, so the rail underneath keeps a
@@ -269,6 +356,7 @@
 
 /* Positioned and roughened by the shared paper rule in cards.css. */
 .sheet-surface {
+  position: relative;
   max-width: 46rem;
   margin: 0 auto;
   padding: clamp(2rem, 5vw, 3.5rem) clamp(1.25rem, 4vw, 3.5rem);
@@ -276,9 +364,19 @@
   box-shadow: var(--shadow-sheet);
 }
 
+.sheet-body,
 .sheet-back {
-  display: inline-block;
-  margin-bottom: 1.5rem;
+  position: relative;
+  z-index: 1;
+}
+
+.sheet-back {
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  min-height: 44px;
+  margin: 0 0 1.5rem;
+  padding: 0 0.35rem;
   font-family: var(--font-sans);
   font-size: 0.9rem;
   letter-spacing: 0.02em;
@@ -322,12 +420,14 @@
   font-weight: 700;
   letter-spacing: 0.14em;
   color: var(--color-card-muted);
-  /* A heading, so the browser's default margins have to go. */
   margin: 0;
 }
 
 .about-sheet-link {
   align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   font-family: var(--font-sans);
   font-size: 0.9rem;
   color: var(--color-accent);
@@ -346,23 +446,38 @@
   .desk-rail {
     --card-width: min(84vw, 21rem);
     --card-height: clamp(18rem, 42vh, 22rem);
-    /* Cards are nearly full width here, so overlap would bury the tap
-       targets of the neighbours. */
     --card-overlap: 0rem;
     padding-block: 1.5rem;
-    /* Touch scrolling is native, so CSS snapping can do the settle here with
-       no script involved. It is only unusable on pointer devices, where the
-       rail is moved programmatically and every write would be re-snapped. */
-    scroll-snap-type: x mandatory;
-  }
-
-  .desk-slot {
-    scroll-snap-align: center;
   }
 
   .desk-header {
     align-items: center;
   }
+}
+
+/* Capability-based default also works without JS. Actual input wins on hybrids. */
+@media (pointer: coarse) {
+  .desk-rail {
+    scroll-snap-type: x mandatory;
+  }
+}
+
+.desk-rail[data-input="touch"] {
+  scroll-snap-type: x mandatory;
+}
+
+/* Wheel feedback is custom; do not also run the browser's native rubber band. */
+.desk-rail[data-input="wheel"] {
+  overscroll-behavior-x: none;
+}
+
+.desk-rail[data-input="wheel"],
+.desk-rail[data-input="pointer"] {
+  scroll-snap-type: none;
+}
+
+.desk-slot {
+  scroll-snap-align: center;
 }
 
 @media (prefers-reduced-motion: reduce) {

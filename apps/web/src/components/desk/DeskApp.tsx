@@ -15,8 +15,14 @@ import { cardLayoutId, type DeskArticle, type DeskItem } from "../../lib/cards";
 import { useI18n } from "../../hooks/useI18n";
 import Comments from "../comments/Comments";
 import DeskHeader from "./DeskHeader";
-import DeskRail from "./DeskRail";
+import DeskRail, { type DeskRailGeometryListener } from "./DeskRail";
 import Sheet from "./Sheet";
+import {
+  createDeskLightingGeometry,
+  type DeskLightingGeometryBinding,
+} from "./lighting/geometry";
+import type { DeskLightingController } from "./lighting/shader";
+import { mountWindowLighting } from "./lighting/candidates";
 
 type OpenSheetMode =
   | {
@@ -157,6 +163,12 @@ export default function DeskApp({
     return index > 0 ? index : 0;
   });
   const [mode, setMode] = useState<DeskMode>({ type: "desk" });
+  const [hasPlacements, setHasPlacements] = useState(false);
+  const [placementResetKey, setPlacementResetKey] = useState(0);
+  const resetPlacements = useCallback(
+    () => setPlacementResetKey((key) => key + 1),
+    [],
+  );
 
   const deskRef = useRef<HTMLDivElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
@@ -168,6 +180,75 @@ export default function DeskApp({
   const homeHeadRef = useRef<PageHeadSnapshot | null>(null);
   const closingToDeskRef = useRef(false);
   const pendingRequestRef = useRef<AbortController | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const geometryRef = useRef<DeskLightingGeometryBinding | null>(null);
+  const latestGeometryRef = useRef<
+    [HTMLUListElement, readonly number[], number, boolean] | null
+  >(null);
+  const lightingRef = useRef<DeskLightingController | null>(null);
+  const dialogOpenRef = useRef(false);
+  const layoutAnimatingRef = useRef(false);
+
+  const syncLightingPause = useCallback(() => {
+    lightingRef.current?.setPaused(
+      dialogOpenRef.current || layoutAnimatingRef.current,
+    );
+  }, []);
+
+  const handleLayoutAnimationStart = useCallback(() => {
+    if (mode.type !== "desk") return;
+    layoutAnimatingRef.current = true;
+    syncLightingPause();
+  }, [mode.type, syncLightingPause]);
+
+  const handleLayoutAnimationComplete = useCallback(() => {
+    layoutAnimatingRef.current = false;
+    syncLightingPause();
+  }, [syncLightingPause]);
+
+  const onRailGeometry = useCallback<DeskRailGeometryListener>(
+    (rail, centres, nearest, layoutChanged) => {
+      latestGeometryRef.current = [rail, centres, nearest, layoutChanged];
+      geometryRef.current?.update(rail, centres, nearest, layoutChanged);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    const stage = deskRef.current;
+    const canvas = canvasRef.current;
+    if (!stage || !canvas) return;
+
+    const binding = createDeskLightingGeometry(stage, items.length);
+    geometryRef.current = binding;
+    const latest = latestGeometryRef.current;
+    if (latest) {
+      const [rail, centres, nearest] = latest;
+      binding.update(rail, centres, nearest, true);
+      binding.update(rail, centres, nearest, false);
+    }
+    const lighting = mountWindowLighting(canvas, stage, binding.geometry);
+    lightingRef.current = lighting;
+    const syncDialogState = () => {
+      dialogOpenRef.current = !!stage.querySelector("dialog[open]");
+      syncLightingPause();
+    };
+    const observer = new MutationObserver(syncDialogState);
+    observer.observe(stage, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["open"],
+    });
+    syncDialogState();
+
+    return () => {
+      observer.disconnect();
+      lighting?.dispose();
+      if (lightingRef.current === lighting) lightingRef.current = null;
+      geometryRef.current = null;
+    };
+  }, [items.length, syncLightingPause]);
 
   const cancelPending = useCallback(() => {
     pendingRequestRef.current?.abort();
@@ -404,7 +485,16 @@ export default function DeskApp({
   return (
     <MotionConfig reducedMotion="user">
       <div className="desk desk-app" ref={deskRef}>
-        <DeskHeader lang={lang} />
+        <canvas
+          ref={canvasRef}
+          className="desk-lighting-canvas"
+          aria-hidden="true"
+        />
+        <DeskHeader
+          lang={lang}
+          hasPlacements={hasPlacements}
+          onResetPlacements={resetPlacements}
+        />
         <DeskRail
           items={items}
           lang={lang}
@@ -412,9 +502,15 @@ export default function DeskApp({
           onFocusIndex={setFocusedIndex}
           onOpenArticle={handleOpenArticle}
           opening={mode.type === "opening"}
+          entrance={!initialSheet}
+          placementResetKey={placementResetKey}
+          onPlacementsChange={setHasPlacements}
           expandedLayoutId={
             mode.type === "article" ? cardLayoutId(mode) : undefined
           }
+          onGeometry={onRailGeometry}
+          onLayoutAnimationStart={handleLayoutAnimationStart}
+          onLayoutAnimationComplete={handleLayoutAnimationComplete}
         />
         <AnimatePresence>
           {mode.type === "article" && (

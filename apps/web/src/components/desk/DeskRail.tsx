@@ -1,7 +1,18 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { cancelFrame, frame, motion, motionValue } from "framer-motion";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+} from "react";
 import { useI18n } from "../../hooks/useI18n";
 import { cardLayoutId, type DeskItem } from "../../lib/cards";
-import DeskCard from "./DeskCard";
+import DeskCard, { type DeskCardPoseBinding } from "./DeskCard";
+import useDeskPlacement, { isPlaced } from "./useDeskPlacement";
+import useDeskEntrance from "./useDeskEntrance";
+import useRailRebound, { type RailEdgeSpring } from "./useRailRebound";
 
 /**
  * The rail is laid out as a straight, scrollable row — that keeps native
@@ -11,17 +22,17 @@ import DeskCard from "./DeskCard";
  * cards would bunch towards the ends. A parabola from the card's normalised
  * distance is exact and costs one multiply.
  *
- * Scrolling is the hot path, so the per-frame work is kept to the minimum:
- * card geometry is measured once and cached rather than read back every frame,
- * and each card receives a single custom property, with the arc, bank and
- * scale derived from it in CSS. Writing three properties instead tripled the
- * style invalidation for no gain.
+ * Scrolling uses cached slot geometry. CSS keeps the static fallback, while
+ * numeric MotionValues own the enhanced card transforms so layout projection
+ * knows the actual rotation and scale. Lighting reads those transforms after
+ * Motion's render batch, not the previous frame's CSS matrix.
  */
 const MAX_RAIL_X = 1.5;
 
 /**
- * Wheel input moves the rail by exactly the delta, synchronously, and nothing
- * moves it afterwards.
+ * Wheel input accumulates the exact delta and writes native scroll positions
+ * synchronously, retaining fractional input when the scrollbar rounds.
+ * Native positions are not corrected afterwards; only edge feedback settles.
  *
  * Every attempt to also land it on a card has been worse than the problem. A
  * snap that runs after the gesture is a correction the eye catches. A snap that
@@ -39,6 +50,14 @@ const WHEEL_LINE_PX = 16;
 /** Explicit moves are deliberate, so they animate onto the card. */
 const NAV_MS = 340;
 
+/** Optional geometry observer for rendering desk lighting. */
+export type DeskRailGeometryListener = (
+  rail: HTMLUListElement,
+  centres: readonly number[],
+  nearest: number,
+  layoutChanged: boolean,
+) => void;
+
 interface DeskRailProps {
   items: DeskItem[];
   lang: string;
@@ -47,8 +66,16 @@ interface DeskRailProps {
   onOpenArticle: (item: DeskItem) => void;
   /** The requested sheet holds focus while its HTML is still loading. */
   opening?: boolean;
+  /** Only a fresh homepage load throws cards onto the desk. */
+  entrance?: boolean;
+  edgeSpring?: RailEdgeSpring;
   /** Layout id of the open sheet, so its card can step out of the document. */
   expandedLayoutId?: string;
+  placementResetKey?: number;
+  onPlacementsChange?: (dirty: boolean) => void;
+  onGeometry?: DeskRailGeometryListener;
+  onLayoutAnimationStart?: () => void;
+  onLayoutAnimationComplete?: () => void;
 }
 
 function DeskRail({
@@ -58,20 +85,63 @@ function DeskRail({
   onFocusIndex,
   onOpenArticle,
   opening = false,
+  entrance = false,
+  edgeSpring,
   expandedLayoutId,
+  placementResetKey = 0,
+  onPlacementsChange,
+  onGeometry,
+  onLayoutAnimationStart,
+  onLayoutAnimationComplete,
 }: DeskRailProps) {
   const { t } = useI18n(lang);
   const railRef = useRef<HTMLUListElement>(null);
-  const frameRef = useRef(0);
   const navFrameRef = useRef(0);
-
+  const transitioningCardsRef = useRef(new Set<HTMLElement>());
   /** Measured once per layout change; scrolling never changes these. */
   const slotsRef = useRef<(HTMLElement | null)[]>([]);
   const centresRef = useRef<number[]>([]);
   const halfRef = useRef(480);
   const railXRef = useRef<number[]>([]);
-  const lastScrollRef = useRef(0);
   const zFocusRef = useRef(-1);
+  const posesRef = useRef<(DeskCardPoseBinding | null)[]>([]);
+  const lightingNearestRef = useRef(0);
+  const layoutDirtyRef = useRef(true);
+  const layoutCompleteRef = useRef(false);
+  const placements = useMemo(
+    () => items.map(() => ({ x: motionValue(0), y: motionValue(0), fan: 0 })),
+    [items],
+  );
+  const draggingIndexRef = useRef<number | null>(null);
+  const placementOrderRef = useRef(new Set<number>());
+  const placementLayerDirtyRef = useRef(false);
+  const holdPlacementFocusRef = useRef(false);
+
+  const registerPose = useCallback(
+    (index: number, binding: DeskCardPoseBinding | null) => {
+      posesRef.current[index] = binding;
+      railXRef.current[index] = Number.NaN;
+    },
+    [],
+  );
+
+  const publishGeometry = useCallback(() => {
+    const rail = railRef.current;
+    if (!rail) return;
+    if (layoutDirtyRef.current)
+      onGeometry?.(rail, centresRef.current, lightingNearestRef.current, true);
+    onGeometry?.(rail, centresRef.current, lightingNearestRef.current, false);
+    layoutDirtyRef.current = false;
+    if (layoutCompleteRef.current) {
+      layoutCompleteRef.current = false;
+      onLayoutAnimationComplete?.();
+    }
+  }, [onGeometry, onLayoutAnimationComplete]);
+  const rebound = useRailRebound({
+    railRef,
+    onGeometry: publishGeometry,
+    spring: edgeSpring,
+  });
 
   // The wheel listener is attached once, so the state it needs is mirrored
   // into refs rather than re-attaching the listener on every focus change.
@@ -99,12 +169,22 @@ function DeskRail({
    */
   const updateRailGeometryRef = useRef<(() => void) | null>(null);
 
-  const targetFor = useCallback((index: number) => {
-    const rail = railRef.current;
-    const centre = centresRef.current[index];
-    if (!rail || centre === undefined) return null;
-    return centre - rail.clientWidth / 2;
-  }, []);
+  const targetFor = useCallback(
+    (index: number) => {
+      const rail = railRef.current;
+      const centre = centresRef.current[index];
+      if (!rail || rail.clientWidth === 0 || centre === undefined) return null;
+      const placement = placements[index];
+      const offset = placement?.x.get() ?? 0;
+      const half = rail.clientWidth / 2;
+      const fan = placement?.fan ?? 0;
+      // Solve q + fan * clamp(3q / half, -1, 1) + userOffset = 0.
+      let q = -offset / (1 + (3 * fan) / half);
+      if (Math.abs(q) > half / 3) q = -offset - Math.sign(q) * fan;
+      return centre - half - q;
+    },
+    [placements],
+  );
 
   const isCardFullyVisible = useCallback((index: number) => {
     const rail = railRef.current;
@@ -137,7 +217,7 @@ function DeskRail({
    */
   const measure = useCallback(() => {
     const rail = railRef.current;
-    if (!rail) return;
+    if (!rail || rail.clientWidth === 0 || rail.clientHeight === 0) return;
     const railRect = rail.getBoundingClientRect();
     const scroll = rail.scrollLeft;
     const slots: (HTMLElement | null)[] = [];
@@ -152,11 +232,13 @@ function DeskRail({
       }
       const rect = slot.getBoundingClientRect();
       centres.push(rect.left - railRect.left + scroll + rect.width / 2);
+      posesRef.current[index]?.measure();
     }
     slotsRef.current = slots;
     centresRef.current = centres;
     halfRef.current = rail.clientWidth / 2 || 1;
     railXRef.current = [];
+    layoutDirtyRef.current = true;
   }, [items.length]);
 
   /**
@@ -185,34 +267,18 @@ function DeskRail({
   const remeasure = useCallback(() => {
     syncRailPadding();
     measure();
-    // Padding changed, so the centre position may have shifted. The next
-    // updateRailGeometry call will recompute nearest and update z-index.
   }, [measure, syncRailPadding]);
 
-  /**
-   * Seats the rail exactly on a card.
-   *
-   * A slot's `margin-inline` is derived from how far off-centre it is (that is
-   * how the scatter is damped as a card comes forward), so scrolling moves the
-   * very margins the scroll was computed from. A single measure-and-scroll
-   * pass is therefore invalidated by its own effect, and the error compounds
-   * along the rail — the last card used to settle 51px wide of centre. Each
-   * pass re-measures from the layout the previous one produced, so it
-   * converges in two or three; the loop exits as soon as the card is where it
-   * was asked to be, and at worst leaves a sub-pixel residue.
-   */
+  /** Stable slot layout makes a single measure-and-scroll pass exact. */
   const settleOn = useCallback(
     (index: number) => {
       const rail = railRef.current;
       if (!rail) return;
 
-      for (let pass = 0; pass < 5; pass += 1) {
-        remeasure();
-        const target = targetFor(index);
-        if (target === null) break;
-        if (Math.abs(rail.scrollLeft - target) < 0.5) break;
+      remeasure();
+      const target = targetFor(index);
+      if (target !== null && Math.abs(rail.scrollLeft - target) >= 0.5) {
         rail.scrollLeft = target;
-        updateRailGeometryRef.current?.();
       }
 
       updateRailGeometryRef.current?.();
@@ -269,47 +335,21 @@ function DeskRail({
       const target = targetFor(index);
       if (target === null) return;
 
-      // Update z-index immediately at animation start so depth order matches
-      // the target position, not the current one. Without this, a card moving
-      // to center keeps its old z-index during the animation, causing it to
-      // clip through neighbors that are now closer to the viewer.
-      const slots = slotsRef.current;
-      zFocusRef.current = index;
-      for (let i = 0; i < slots.length; i += 1) {
-        slots[i]?.style.setProperty(
-          "z-index",
-          String(100 - Math.abs(i - index)),
-        );
-      }
-
       animateTo(target, duration, () => settleOn(index));
     },
     [animateTo, settleOn, targetFor],
   );
 
-  /**
-   * One pass per frame, writing a single custom property per card. The arc,
-   * bank and scale all come off that one value in CSS.
-   */
-  /**
-   * One pass per frame, writing a single custom property per card. The arc,
-   * bank and scale all come off that one value in CSS.
-   */
+  /** Cached geometry drives CSS fallback and MotionValues without React renders. */
   const updateRailGeometry = useCallback(() => {
     const rail = railRef.current;
-    if (!rail) return;
+    if (!rail || rail.clientWidth === 0 || rail.clientHeight === 0) return;
 
     const centre = rail.scrollLeft + rail.clientWidth / 2;
     const half = halfRef.current;
     const centres = centresRef.current;
     const slots = slotsRef.current;
     const cached = railXRef.current;
-
-    // Detect scroll momentum: if scrollLeft changed between frames, the user's
-    // wheel gesture or the browser's inertial scroll is still running. Defer
-    // z-index updates until it settles to avoid mid-scroll pop.
-    const scrolling = Math.abs(rail.scrollLeft - lastScrollRef.current) > 0.5;
-    lastScrollRef.current = rail.scrollLeft;
 
     let nearest = 0;
     let closest = Number.POSITIVE_INFINITY;
@@ -318,7 +358,9 @@ function DeskRail({
       const slotCentre = centres[index];
       if (Number.isNaN(slotCentre)) continue;
 
-      const distance = Math.abs(slotCentre - centre);
+      const distance = Math.abs(
+        slotCentre + placements[index].x.get() - centre,
+      );
       if (distance < closest) {
         closest = distance;
         nearest = index;
@@ -329,18 +371,17 @@ function DeskRail({
         Math.min(MAX_RAIL_X, (slotCentre - centre) / half),
       );
 
-      if (Math.abs((cached[index] ?? Number.NaN) - x) < 0.002) continue;
+      // A distance epsilon quantizes fine input into visible catch-up steps.
+      if (cached[index] === x) continue;
       cached[index] = x;
       slots[index]?.style.setProperty("--rail-x", x.toFixed(4));
+      posesRef.current[index]?.update(x);
     }
 
-    // Depth order only changes when the focus does, so it is not part of the
-    // per-frame work. Crucially, z-index updates are deferred while an explicit
-    // move is animating OR while scrolling momentum is active: updating z-index
-    // mid-scroll causes visual glitches where a card with old overlap but new
-    // z-index suddenly pops above/below neighbors. Wait until the animation
-    // settles so position and z-order agree.
-    if (nearest !== zFocusRef.current && !navFrameRef.current && !scrolling) {
+    // Paint by current geometric distance, even during wheel momentum. A
+    // final scroll event is not guaranteed, so deferring this can leave the
+    // previous card painted above the newly focused one indefinitely.
+    if (nearest !== zFocusRef.current || placementLayerDirtyRef.current) {
       zFocusRef.current = nearest;
       for (let index = 0; index < slots.length; index += 1) {
         slots[index]?.style.setProperty(
@@ -348,18 +389,29 @@ function DeskRail({
           String(100 - Math.abs(index - nearest)),
         );
       }
+      let layer = 200;
+      for (const index of placementOrderRef.current) {
+        slots[index]?.style.setProperty("z-index", String(layer++));
+      }
+      if (draggingIndexRef.current !== null)
+        slots[draggingIndexRef.current]?.style.setProperty("z-index", "300");
+      placementLayerDirtyRef.current = false;
     }
 
     // A requested article owns focus while loading and while its rail move runs.
     if (
       !openingRef.current &&
       !navFrameRef.current &&
-      nearest !== focusedIndex
+      !holdPlacementFocusRef.current &&
+      draggingIndexRef.current === null &&
+      nearest !== focusedIndexRef.current
     ) {
       focusedIndexRef.current = nearest;
       onFocusIndex(nearest);
     }
-  }, [focusedIndex, onFocusIndex]);
+    lightingNearestRef.current = nearest;
+    frame.postRender(publishGeometry);
+  }, [onFocusIndex, publishGeometry, placements]);
 
   useEffect(() => {
     updateRailGeometryRef.current = updateRailGeometry;
@@ -379,20 +431,101 @@ function DeskRail({
         focusedIndexRef.current = index;
         navTargetRef.current = index;
         // Start with the shared-layout sheet, not before its HTML is available.
-        centerOn(index);
+        if (isPlaced(placements[index])) holdPlacementFocusRef.current = true;
+        else centerOn(index);
       }
     }
     previousExpandedLayoutIdRef.current = expandedLayoutId;
     updateRailGeometryRef.current?.();
-  }, [expandedLayoutId, remeasure, centerOn, items]);
+  }, [expandedLayoutId, remeasure, centerOn, items, placements]);
 
-  const handleScroll = useCallback(() => {
-    if (frameRef.current) return;
-    frameRef.current = requestAnimationFrame(() => {
-      frameRef.current = 0;
+  // Pose updates, DOM transforms and shader sampling share Motion's frame.
+  const processGeometryFrame = useCallback(
+    function sampleGeometryFrame() {
       updateRailGeometry();
-    });
-  }, [updateRailGeometry]);
+      for (const card of transitioningCardsRef.current) {
+        if (!card.isConnected) transitioningCardsRef.current.delete(card);
+      }
+      if (transitioningCardsRef.current.size > 0)
+        frame.update(sampleGeometryFrame);
+    },
+    [updateRailGeometry],
+  );
+  const handleScroll = useCallback(() => {
+    frame.update(processGeometryFrame);
+  }, [processGeometryFrame]);
+
+  const takePlacementControl = useCallback(
+    (index: number) => {
+      if (navFrameRef.current) {
+        cancelAnimationFrame(navFrameRef.current);
+        navFrameRef.current = 0;
+      }
+      if (focusedIndexRef.current !== index) {
+        focusedIndexRef.current = index;
+        onFocusIndex(index);
+      }
+    },
+    [onFocusIndex],
+  );
+  const placementControls = useDeskPlacement({
+    placements,
+    railRef,
+    draggingIndexRef,
+    orderRef: placementOrderRef,
+    layerDirtyRef: placementLayerDirtyRef,
+    holdFocusRef: holdPlacementFocusRef,
+    resetKey: placementResetKey,
+    onTakeControl: takePlacementControl,
+    onGeometry: handleScroll,
+    onChange: onPlacementsChange,
+  });
+  const handlePointerLighting = useCallback(
+    (event: React.PointerEvent<HTMLUListElement>) => {
+      const rail = railRef.current;
+      if (rail && rail.dataset.placementPointer !== event.pointerType)
+        rail.dataset.placementPointer = event.pointerType;
+      const card = (event.target as HTMLElement).closest(".desk-card");
+      if (!card) return;
+      const related = event.relatedTarget;
+      if (related instanceof Node && card.contains(related)) return;
+      updateRailGeometry();
+    },
+    [updateRailGeometry],
+  );
+
+  const handleTransitionRun = useCallback(
+    (event: React.TransitionEvent<HTMLUListElement>) => {
+      const card = event.target as HTMLElement;
+      if (
+        event.nativeEvent.propertyName !== "--card-hover-y" ||
+        !card.matches(".desk-card")
+      )
+        return;
+      transitioningCardsRef.current.add(card);
+      handleScroll();
+    },
+    [handleScroll],
+  );
+
+  const handleTransitionEnd = useCallback(
+    (event: React.TransitionEvent<HTMLUListElement>) => {
+      const card = event.target as HTMLElement;
+      if (
+        event.nativeEvent.propertyName !== "--card-hover-y" ||
+        !card.matches(".desk-card")
+      )
+        return;
+      transitioningCardsRef.current.delete(card);
+      handleScroll();
+    },
+    [handleScroll],
+  );
+
+  const handleLayoutAnimationComplete = useCallback(() => {
+    layoutCompleteRef.current = true;
+    updateRailGeometryRef.current?.();
+  }, []);
 
   const moveTo = useCallback(
     (index: number, duration = NAV_MS) => {
@@ -402,12 +535,13 @@ function DeskRail({
         onFocusIndex(next);
       }
       navTargetRef.current = next;
+      holdPlacementFocusRef.current = isPlaced(placements[next]);
       centerOn(next, duration);
       slotsRef.current[next]
         ?.querySelector("a")
         ?.focus({ preventScroll: true });
     },
-    [centerOn, items.length, onFocusIndex],
+    [centerOn, items.length, onFocusIndex, placements],
   );
 
   // Seat the focused card on first paint, before any scrolling happens.
@@ -417,24 +551,63 @@ function DeskRail({
     settleOn(focusedIndex);
   }, []);
 
+  const entrancePhase = useDeskEntrance({
+    enabled: entrance,
+    railRef,
+    slotsRef,
+    posesRef,
+    onGeometry: publishGeometry,
+  });
+
   useEffect(() => {
+    // History restoration can choose a card without a rail gesture. Internal
+    // gestures update the ref before React state, so they do not enter here.
+    if (focusedIndexRef.current === focusedIndex) return;
+    focusedIndexRef.current = focusedIndex;
+    if (navFrameRef.current) {
+      cancelAnimationFrame(navFrameRef.current);
+      navFrameRef.current = 0;
+    }
+    settleOn(focusedIndex);
+  }, [focusedIndex, settleOn]);
+
+  useEffect(() => {
+    let width = railRef.current?.clientWidth ?? 0;
+    let height = railRef.current?.clientHeight ?? 0;
     const onResize = () => {
-      // Card widths are viewport-relative, so a resize moves every card under
-      // a stationary scroll offset and the focused card drifts off centre.
-      // Put it back without animating: the layout changed, not the selection.
-      settleOn(focusedIndexRef.current);
+      const rail = railRef.current;
+      if (!rail || rail.clientWidth === 0 || rail.clientHeight === 0) return;
+      const resized =
+        rail.clientWidth !== width || rail.clientHeight !== height;
+      width = rail.clientWidth;
+      height = rail.clientHeight;
+      // Hidden frames have no layout. Re-showing an unchanged viewport must
+      // not turn an unsnapped desktop position into a centring request.
+      if (resized) settleOn(focusedIndexRef.current);
+      else {
+        remeasure();
+        updateRailGeometryRef.current?.();
+      }
       handleScroll();
     };
     window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, [handleScroll, settleOn]);
+    // An embedded desk can resize without its own window resizing.
+    const observer = onGeometry ? new ResizeObserver(onResize) : null;
+    if (railRef.current) observer?.observe(railRef.current);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      observer?.disconnect();
+    };
+  }, [handleScroll, settleOn, remeasure, onGeometry]);
 
   useEffect(
     () => () => {
-      if (frameRef.current) cancelAnimationFrame(frameRef.current);
+      cancelFrame(processGeometryFrame);
       if (navFrameRef.current) cancelAnimationFrame(navFrameRef.current);
+      transitioningCardsRef.current.clear();
+      cancelFrame(publishGeometry);
     },
-    [],
+    [processGeometryFrame, publishGeometry],
   );
 
   // React attaches wheel listeners passively, so consuming wheel input needs a
@@ -442,6 +615,11 @@ function DeskRail({
   useEffect(() => {
     const rail = railRef.current;
     if (!rail) return;
+    const surface = rail.parentElement;
+    if (!surface) return;
+    // Some browsers round scrollLeft; preserve fine trackpad input separately.
+    let wheelTarget = rail.scrollLeft;
+    let wheelScroll = wheelTarget;
 
     const onWheel = (event: WheelEvent) => {
       if (event.ctrlKey) return;
@@ -455,35 +633,65 @@ function DeskRail({
         Math.abs(event.deltaY) >= Math.abs(event.deltaX)
           ? event.deltaY
           : event.deltaX;
-      const delta = dominant * unit;
-      if (delta === 0) return;
-
-      // Horizontal edge gestures must not escape into browser history.
-      // Pure vertical input can still fall through to scroll the page.
-      const maxScroll = Math.max(
-        0,
-        (centresRef.current[centresRef.current.length - 1] ?? 0) +
-          halfRef.current -
-          rail.clientWidth,
-      );
-      const atStart = rail.scrollLeft <= 1;
-      const atEnd = rail.scrollLeft >= maxScroll - 1;
-      if ((delta < 0 && atStart) || (delta > 0 && atEnd)) {
-        if (event.deltaX !== 0 && event.cancelable) event.preventDefault();
+      let delta = dominant * unit;
+      if (delta === 0) {
+        // Some trackpads emit a zero-delta release marker.
+        rebound.input(event);
         return;
       }
-
+      placementControls.cancelPointer();
+      holdPlacementFocusRef.current = false;
+      const scroll = rail.scrollLeft;
+      if (
+        rail.dataset.input !== "wheel" ||
+        scroll !== wheelScroll ||
+        navFrameRef.current
+      ) {
+        wheelTarget = scroll;
+        wheelScroll = scroll;
+        rebound.cancel();
+      }
       // Anything already animating would fight the hand, so it yields first.
       if (navFrameRef.current) {
         cancelAnimationFrame(navFrameRef.current);
         navFrameRef.current = 0;
       }
 
+      // A narrow viewport is not necessarily a touch device. Disable native
+      // snapping before writing scrollLeft, including on hybrid devices.
+      if (rail.dataset.input !== "wheel") rail.dataset.input = "wheel";
+      rebound.input(event);
+      delta = rebound.consume(delta);
+      if (delta === 0) {
+        event.preventDefault();
+        return;
+      }
+
+      // Horizontal edge gestures must not escape into browser history.
+      // Pure vertical input can still fall through to scroll the page.
+      const maxScroll = Math.max(0, rail.scrollWidth - rail.clientWidth);
+      wheelTarget = Math.max(0, Math.min(maxScroll, wheelTarget));
+      const atStart = wheelTarget === 0;
+      const atEnd = wheelTarget === maxScroll;
+      if ((delta < 0 && atStart) || (delta > 0 && atEnd)) {
+        rebound.push(-delta);
+        if (event.deltaX !== 0 && event.cancelable) event.preventDefault();
+        return;
+      }
+
       event.preventDefault();
-      rail.scrollLeft += delta;
+      const requested = wheelTarget + delta;
+      wheelTarget = Math.max(0, Math.min(maxScroll, requested));
+      if (requested !== wheelTarget) rebound.push(wheelTarget - requested);
+      rail.scrollLeft = wheelTarget;
+      wheelScroll = rail.scrollLeft;
+      // Queue the pose in this input task: the native scroll event can arrive
+      // a frame later, leaving the curve and light behind the moving rail.
+      handleScroll();
     };
 
     const onPointerDown = (event: PointerEvent) => {
+      rail.dataset.input = event.pointerType === "touch" ? "touch" : "pointer";
       if (!event.isPrimary) return;
       pointerSelectionRef.current = null;
       const slot = (event.target as Element).closest<HTMLElement>(
@@ -492,29 +700,67 @@ function DeskRail({
       if (!slot) return;
       const index = Number(slot.dataset.slot);
       if (Number.isNaN(index)) return;
+      const placed = isPlaced(placements[index]);
+      // A tap must not enable native snapping on manually positioned paper.
+      // An actual touch swipe re-enables it after crossing the drag threshold.
+      if (placed && event.pointerType === "touch")
+        rail.dataset.input = "pointer";
       // Browser focus may centre this card before the click is dispatched.
       pointerSelectionRef.current = {
         index,
         fullyVisible: isCardFullyVisible(index),
       };
+      if (placed)
+        slot.querySelector<HTMLAnchorElement>(".desk-card")?.focus({
+          preventScroll: true,
+        });
     };
     const onPointerCancel = () => {
       pointerSelectionRef.current = null;
     };
 
-    rail.addEventListener("wheel", onWheel, { passive: false });
+    // The translated scrollport can leave the pointer. Its stationary viewport
+    // must keep receiving the same wheel gesture until it actually ends.
+    surface.addEventListener("wheel", onWheel, { passive: false });
     rail.addEventListener("pointerdown", onPointerDown, { passive: true });
     rail.addEventListener("pointercancel", onPointerCancel, { passive: true });
     return () => {
-      rail.removeEventListener("wheel", onWheel);
+      surface.removeEventListener("wheel", onWheel);
       rail.removeEventListener("pointerdown", onPointerDown);
       rail.removeEventListener("pointercancel", onPointerCancel);
     };
-  }, [isCardFullyVisible]);
+  }, [
+    handleScroll,
+    isCardFullyVisible,
+    placementControls.cancelPointer,
+    placements,
+    rebound,
+  ]);
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLUListElement>) => {
+    if (
+      event.shiftKey &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)
+    ) {
+      event.preventDefault();
+      const slot = (event.target as Element).closest<HTMLElement>(
+        "[data-slot]",
+      );
+      const index = slot ? Number(slot.dataset.slot) : focusedIndexRef.current;
+      placementControls.nudge(
+        index,
+        event.key === "ArrowLeft" ? -20 : event.key === "ArrowRight" ? 20 : 0,
+        event.key === "ArrowUp" ? -20 : event.key === "ArrowDown" ? 20 : 0,
+      );
+      return;
+    }
+    if (event.key === "Escape") placementControls.cancelPointer();
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
       return;
+    holdPlacementFocusRef.current = false;
     if (event.key === "ArrowLeft") {
       event.preventDefault();
       moveTo(focusedIndex - 1);
@@ -547,22 +793,34 @@ function DeskRail({
     if (!slot) return;
     const index = Number(slot.dataset.slot);
     if (Number.isNaN(index)) return;
+    if (placementControls.isPressing(index)) return;
     const press = pointerSelectionRef.current;
-    // Pointer focus precedes click; a readable card will open, not just navigate.
-    if (press?.index === index && press.fullyVisible) return;
+    // Pointer activation handles visible or placed paper without focus scrolling.
+    if (
+      press?.index === index &&
+      (press.fullyVisible || isPlaced(placements[index]))
+    )
+      return;
     // A move focuses its own destination; that is not a new request to honour.
     if (navFrameRef.current && index === navTargetRef.current) return;
     if (index !== focusedIndexRef.current) {
       focusedIndexRef.current = index;
       onFocusIndex(index);
     }
-    centerOn(index);
+    const placed = isPlaced(placements[index]);
+    // Focus restoration must not move paper the reader has placed at an edge.
+    holdPlacementFocusRef.current = placed;
+    if (!placed) centerOn(index);
   };
 
   const handleSelect = useCallback(
     (index: number, event: React.MouseEvent<HTMLAnchorElement>) => {
       const press = pointerSelectionRef.current;
       pointerSelectionRef.current = null;
+      if (placementControls.consumeClick(index, event.detail)) {
+        event.preventDefault();
+        return;
+      }
       if (
         event.button !== 0 ||
         event.altKey ||
@@ -576,7 +834,8 @@ function DeskRail({
         press && press.index === index && event.detail > 0
           ? press.fullyVisible
           : isCardFullyVisible(index);
-      if (!fullyVisible) {
+      const placed = isPlaced(placements[index]);
+      if (!fullyVisible && !placed) {
         event.preventDefault();
         moveTo(index);
         return;
@@ -585,6 +844,7 @@ function DeskRail({
       if (items[index].kind === "article") {
         // Open as a sheet rather than navigating to the same article route.
         event.preventDefault();
+        holdPlacementFocusRef.current = placed;
         if (navFrameRef.current) {
           cancelAnimationFrame(navFrameRef.current);
           navFrameRef.current = 0;
@@ -608,18 +868,32 @@ function DeskRail({
       }
       // A fully visible About card follows its real link.
     },
-    [isCardFullyVisible, items, moveTo, onFocusIndex, onOpenArticle],
+    [
+      isCardFullyVisible,
+      items,
+      moveTo,
+      onFocusIndex,
+      onOpenArticle,
+      placementControls.consumeClick,
+      placements,
+    ],
   );
 
   return (
-    <div className="desk-rail-wrap">
-      <ul
+    <div className="desk-rail-wrap" data-desk-entry={entrancePhase}>
+      <motion.ul
         className="desk-rail"
         ref={railRef}
         aria-busy={opening || undefined}
+        layoutScroll
         onScroll={handleScroll}
         onKeyDown={handleKeyDown}
         onFocus={handleFocus}
+        onPointerOver={handlePointerLighting}
+        onPointerOut={handlePointerLighting}
+        onTransitionRun={handleTransitionRun}
+        onTransitionEnd={handleTransitionEnd}
+        onTransitionCancel={handleTransitionEnd}
       >
         {items.map((item, index) => (
           <DeskCard
@@ -628,13 +902,17 @@ function DeskRail({
             index={index}
             lang={lang}
             focused={index === focusedIndex}
+            placement={placements[index]}
             expanded={
               item.kind === "article" && cardLayoutId(item) === expandedLayoutId
             }
             onSelect={handleSelect}
+            onPoseReady={registerPose}
+            onLayoutAnimationStart={onLayoutAnimationStart}
+            onLayoutAnimationComplete={handleLayoutAnimationComplete}
           />
         ))}
-      </ul>
+      </motion.ul>
 
       <div className="desk-rail-bottom">
         <div className="desk-rail-footer">

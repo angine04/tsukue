@@ -1,0 +1,138 @@
+/* Selected window-light material and isolated comparison variants. */
+.desk[data-light-candidate]::after {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  content: "";
+  pointer-events: none;
+  background-repeat: no-repeat;
+}
+
+/* Broad, low-contrast window spill belongs to the desk, not a lens overlay.
+   One direction and no isolated peaks; paper stays opaque and matte. */
+.desk[data-light-candidate="window"]::before {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  content: "";
+  pointer-events: none;
+  background: linear-gradient(
+    125deg,
+    color-mix(in srgb, var(--color-room-daylight) 10%, transparent),
+    color-mix(in srgb, var(--color-room-daylight) 4%, transparent) 30%,
+    transparent 64%
+  );
+}
+
+.desk[data-light-candidate="window"]::after {
+  background-image:
+    radial-gradient(
+      ellipse 76% 70% at 18% 12%,
+      color-mix(in srgb, var(--color-room-daylight) 38%, transparent),
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 62% 50% at 78% 88%,
+      color-mix(in srgb, var(--color-room-bounce) 26%, transparent),
+      transparent 74%
+    );
+}
+
+.desk[data-light-candidate="afternoon"]::after {
+  background-image:
+    repeating-linear-gradient(
+      112deg,
+      transparent 0 19%,
+      color-mix(in srgb, var(--color-room-shadow) 34%, transparent) 19.4% 20.7%,
+      transparent 21.2% 39%
+    ),
+    linear-gradient(
+      112deg,
+      transparent 0 31%,
+      color-mix(in srgb, var(--color-room-afternoon) 36%, transparent) 32% 63%,
+      transparent 68%
+    ),
+    linear-gradient(
+      112deg,
+      color-mix(in srgb, var(--color-room-afternoon) 25%, transparent),
+      transparent 72%
+    );
+}
+
+.desk[data-light-candidate="lamp"]::after {
+  background-image:
+    radial-gradient(
+      ellipse 33% 38% at 79% 16%,
+      color-mix(in srgb, var(--color-room-lamp) 22%, transparent),
+      transparent 76%
+    ),
+    radial-gradient(
+      ellipse 55% 62% at 79% 16%,
+      transparent 20%,
+      color-mix(in srgb, var(--color-room-shadow) 42%, transparent) 100%
+    );
+}
+
+.desk[data-light-candidate="window"] .desk-card,
+.desk[data-light-candidate="window"][data-desk-renderer="shader"]
+  .desk-card[data-focused] {
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--color-room-shadow) 22%, transparent),
+    0 4px 8px color-mix(in srgb, var(--color-room-shadow) 16%, transparent);
+}
+
+.desk[data-light-candidate="afternoon"] .desk-card {
+  box-shadow:
+    3px 2px 2px color-mix(in srgb, var(--color-room-shadow) 38%, transparent),
+    7px 8px 14px color-mix(in srgb, var(--color-room-shadow) 25%, transparent),
+    14px 22px 36px color-mix(in srgb, var(--color-room-shadow) 18%, transparent);
+}
+
+.desk[data-light-candidate="lamp"] .desk-card {
+  box-shadow:
+    -3px 2px 2px color-mix(in srgb, var(--color-room-shadow) 38%, transparent),
+    -7px 9px 16px color-mix(in srgb, var(--color-room-shadow) 26%, transparent),
+    -13px 22px 38px
+      color-mix(in srgb, var(--color-room-shadow) 19%, transparent);
+}
+
+.desk[data-light-candidate] .desk-card::after {
+  opacity: 1;
+}
+
+/* Dark stock retains its ink contrast instead of becoming a glossy light blob. */
+.desk[data-light-candidate] .desk-card[data-color="olive"]::after,
+.desk[data-light-candidate] .desk-card[data-color="terracotta"]::after {
+  opacity: 0.35;
+}
+
+.desk[data-light-candidate="window"] .desk-card::after {
+  background: radial-gradient(
+    ellipse 72% 66% at 50% 50%,
+    color-mix(in srgb, var(--color-room-daylight) 22%, transparent),
+    transparent 78%
+  );
+}
+
+.desk[data-light-candidate="afternoon"] .desk-card::after {
+  background: radial-gradient(
+    ellipse 78% 70% at 50% 50%,
+    color-mix(in srgb, var(--color-room-afternoon) 27%, transparent),
+    transparent 78%
+  );
+}
+
+.desk[data-light-candidate="lamp"] .desk-card::after {
+  background: radial-gradient(
+    ellipse 76% 70% at 50% 50%,
+    color-mix(in srgb, var(--color-room-lamp) 32%, transparent),
+    transparent 78%
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .desk[data-light-candidate]::after,
+  .desk[data-light-candidate] .desk-card::after {
+    transition: none;
+  }
+}

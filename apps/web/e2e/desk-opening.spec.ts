@@ -7,6 +7,7 @@ test("keeps paper visible through cold and repeated card openings", async ({
   await page.waitForFunction(
     () => !document.querySelector("astro-island[ssr]"),
   );
+  await page.locator('.desk-rail-wrap[data-desk-entry="complete"]').waitFor();
 
   for (let opening = 0; opening < 2; opening += 1) {
     await expect
@@ -88,31 +89,12 @@ test("starts centring and expansion together after a delayed article is ready", 
     await page.waitForFunction(
       () => !document.querySelector("astro-island[ssr]"),
     );
+    await page.locator('.desk-rail-wrap[data-desk-entry="complete"]').waitFor();
     const first = page.locator('.desk-card[data-kind="article"]').first();
     await first.focus();
     await expect(first).toHaveAttribute("aria-current", "true");
     const card = page.locator('.desk-card[data-kind="article"]').nth(1);
     const href = await card.getAttribute("href");
-    // Hydration itself projects the CSS fallback into the enhanced card pose.
-    let previous = await card.boundingBox();
-    let stable = 0;
-    await expect
-      .poll(
-        async () => {
-          const next = await card.boundingBox();
-          stable =
-            previous &&
-            next &&
-            Math.abs(previous.x - next.x) < 0.01 &&
-            Math.abs(previous.width - next.width) < 0.01
-              ? stable + 1
-              : 0;
-          previous = next;
-          return stable;
-        },
-        { intervals: [50] },
-      )
-      .toBeGreaterThanOrEqual(3);
     const before = await card.boundingBox();
     expect(before).not.toBeNull();
     // Assistive/virtual activation does not focus the link by itself.

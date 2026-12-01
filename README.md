@@ -10,12 +10,19 @@ A tactile, editorial blog template built with Astro, React, and Hono. Designed t
 
 ### Working today
 
-- **Tactile Desk Homepage** — Posts as paper cards scattered on a warm wood surface; one card focused at a time, with wheel, drag, dot, and arrow-key navigation that all agree
+- **Tactile Desk Homepage** — Posts as paper cards scattered on a warm wood surface under soft, diffuse window light; one card focused at a time, with wheel, native touch scrolling, dot, and arrow-key navigation. The selected window lighting is the default for the homepage, localized desks and direct content routes.
+  Fine wheel deltas retain their fractional remainder instead of losing it to native scrollbar rounding. The curve has no distance-based skip threshold, and wheel input queues pose and lighting work without waiting for native scroll dispatch. Within the native scroll bounds, input is not eased or snapped after the gesture; native touch snapping is unchanged.
+- **Spring Edge Overscroll** — Beyond either native end, the homepage, localized desks and direct content desks use the selected B spring: k=64 s⁻², normalized mass 1 and critical damping (`c=16 s⁻¹`). Wheel/trackpad displacement remains immediate; continuous restoring acceleration increases with overscroll distance. The same spring position and velocity continue through manual input, native inertia and gesture end, without a release-time restart, fixed stretch cap or oscillation.
+  Leaving the viewport does not clamp or rebase the rail, discard input or trigger an early return. Paper may travel fully offscreen and follows continuous spring dynamics back from its real position; inward input takes over immediately. The stationary rail viewport owns the wheel listener so input still reaches the desk after the translated scrollport leaves the pointer, and clipping prevents sideways document overflow. [wheel-gestures](https://github.com/xiel/wheel-gestures) supplies gesture ownership/end detection, with an adaptive idle fallback where native phase metadata is absent; ending a gesture does not reset spring velocity. `scrollend` is not used because input can continue while native `scrollLeft` is stationary at an edge.
+  Position and shadow updates share the same Motion frame. Activation, keyboard navigation and history changes settle transient overflow before measuring card positions. Wheel mode disables competing native rubber-banding, reduced motion disables visual overscroll, and touch retains native scrolling and contained browser-provided boundary feedback.
+- **Desk Arrival** — A fresh homepage load begins with an empty desk, then visible cards arrive from the right in a short staggered throw, with rotation and a shallow airborne arc. Flight elevation is explicit so shadows settle as the paper lands; normal dragging stays planar. Direct article/About landings and returns from a sheet do not replay the entrance. While pending or airborne, the hydrated page is inert: wheel, touch, pointer activation/dragging and keyboard navigation are discarded, not allowed to interrupt or queued for later. A wheel gesture begun during the lock is drained through its end so its inertia cannot leak into the newly unlocked rail; a fresh gesture works normally. Reduced motion skips the entrance and the lock. A client-side deadline releases the lock if fonts or animation completion stall. The finite CSS gate still exposes working static links when JavaScript is absent, fails or hydrates late.
+  Card layout measurement is keyed to sheet ownership, not hydration, focus or arrival updates. Flight and rail MotionValues own the paper pose; automatic layout projection must not add a competing position or scale animation. Shared card-to-article transitions remain enabled.
+- **Free Card Placement** — Primary mouse drags place individual cards without inertia; touch and pen retain native gestures. Paper stays where released inside the desk. Dragging past an edge adds bounded resistance (at most 24px per axis), then returns only to that boundary in a short, non-oscillating motion, not to the original position. Reduced motion makes that return instant; new input interrupts it. Shift + arrow keys nudge the focused card. Reset desk appears only after a placement and restores the original layout with a non-bouncing, reduced-motion-aware transition without moving the rail. Light and shadows follow planar movement; hover and the initial flight supply elevation separately. Placements survive article overlays but reset on refresh or full-page navigation.
 - **Static-First Architecture** — Cards are real links and articles are real semantic HTML, readable without JavaScript
 - **Multilingual Content** — One MDX file per language, grouped by `translationKey`
 - **Configurable Routing** — Flat or prefixed post routes, flat or prefixed locale routes
 - **Article Partials** — Chrome-free fragments at `/partials/*` for in-app article expansion
-- **Card-to-Article Expansion** — Clicking a fully visible article card centres and opens it together; clipped cards only centre on the first click. Visibility is captured before browser focus can move the rail. Focus and URL update immediately; centring starts with expansion once the article HTML is ready, not as a separate first stage. The card grows into the article sheet as one shared-layout transition, and collapses back on Escape or browser Back
+- **Card-to-Article Expansion** — Clicking a fully visible unplaced article opens it; clipped unplaced cards only centre on the first click. Manually placed cards open from any visible portion, even at an edge, without recentering. Visibility is captured before browser focus can move the rail, and focus and URL update immediately. Pointer focus on placed paper does not scroll the rail; a touch tap does not turn snapping back on until an actual swipe begins. Once the article HTML is ready, unplaced cards centre with expansion, while manually placed cards grow from their actual pose. The Back control, Escape and browser Back collapse the sheet to the saved position and angle without a second layout correction or focus-driven rail move.
 - **One Page Per URL** — Landing on an article or the About page directly gives the same desk with the same sheet open, adopted from the server-rendered markup rather than re-fetched
 - **Comments API** — `GET /api/comments` returns approved comments only; `POST /api/comments` validates, verifies Turnstile, rate-limits, detects duplicates and stores everything as _pending_. Addresses are hashed for lookup and encrypted for sending; IPs are salted-hashed, never stored raw
 - **Comment Thread** — A reader-facing thread and form at the foot of every article sheet, inside the same island, so it works the same whether the card was clicked or the URL was opened directly. Bodies render as plain text with only `http(s)` links linkified; nothing a reader types can become markup
@@ -41,6 +48,9 @@ A tactile, editorial blog template built with Astro, React, and Hono. Designed t
 - Enhanced sheets use a native modal `<dialog>` to make background controls
   inert. Closing restores focus to the trigger or its remounted card; the paper
   surface and shared-layout animation remain unchanged.
+- Layout width does not select the input mode. Touch gestures settle on a card;
+  wheel and mouse input do not snap, including on narrow windows and hybrid
+  devices. Stable rail slots keep layout independent of card focus and scatter.
 
 ### Planned
 
@@ -266,6 +276,57 @@ stylesheet are the same value. Add a token once, there, and use it either way.
 Layout, spacing, type and form controls are utilities on the markup; paper,
 texture, shadow, rotation and motion stay in `desk.css`, `cards.css`,
 `article.css` and `mdx.css`.
+
+### Desk lighting
+
+The homepage uses Shader + DOM directly; run `pnpm dev` and open `/`.
+Articles remain build-time Astro/MDX HTML; cards remain real links.
+
+`DeskApp` owns the mode, history and a transparent WebGL2 canvas.
+`components/desk/lighting/geometry.ts` reads the native rail's cached layout
+and current card matrices; `lighting/shader.ts` draws soft ground shadows
+underneath the DOM. Card text and paper stay in HTML/CSS.
+The original warm desk palette, wood/paper tiles, card proportions and
+single-column article layout are retained; the concept-inspired redesign was
+reverted. Texture tiles are rasterised once rather than filtered per frame.
+A fixed upper-left light adds a subtle composited paper highlight; the pointer
+never moves the lamp. This is a restrained lighting approximation, not a full
+global-illumination renderer.
+
+The rail retains wheel/trackpad input, arrow keys, focus dots and touch
+scrolling. Desktop wheel input follows its delta without snapping; touch keeps
+native snapping. Home landings start at the first card; direct article/About
+landings focus their own card. Perimeter props and decorative card/article
+illustrations remain removed.
+
+Hydrated cards use numeric MotionValues for translation, rotation and scale;
+CSS retains the static/no-JS pose. This lets shared-layout projection measure
+the unrotated paper and interpolate its actual angle, rather than treating a
+tilted card's larger bounding rectangle as its starting shape. The rail uses
+`layoutScroll` and the fixed dialog uses `layoutRoot`. Trusted article HTML is
+present in the same React commit, before the destination sheet is measured.
+
+Rendering is demand-driven: Motion's update phase batches rail poses, its render
+phase writes card transforms, and post-render publishes geometry to the shader.
+Fine-pointer hover uses a short 3px lift, followed only while that CSS transition
+is active. First-load card flight has its own explicit height and uses the same
+post-render geometry path; it stops completely after landing or interruption.
+Bare-desk pointer movement and idle time do not draw frames. Paper-light transforms
+are cached, GPU error queries run during setup/resize rather than every frame, and
+the selected window-light shadow mask is capped at 0.75 pixels per CSS pixel
+without downsampling DOM paper or text. Lighting makes no API requests and needs
+no environment secrets.
+
+CSS provides the complete baseline. The internal `data-desk-renderer="shader"`
+attribute is set only after a successful draw; unavailable WebGL, initialization
+failure or context loss leaves the normal CSS paper and shadows visible.
+Context restoration uses current rail geometry without resetting scroll or
+focus. GPU drawing pauses while a native article/About dialog is open and
+through its shared-layout return animation; closing resamples the remounted
+cards before resuming, so expanded cards leave no phantom shadows. Hidden
+surfaces pause rendering, and reduced motion disables hover movement without
+disabling navigation. Without JavaScript, canonical articles are still readable
+and card links still navigate normally.
 
 ### Desk gestures
 

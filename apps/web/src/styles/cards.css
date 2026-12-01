@@ -1,5 +1,11 @@
 /* Card material. Colour is per-card from frontmatter, so text tones come from
    card-scoped custom properties rather than the global ink/muted pair. */
+@property --card-hover-y {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 .desk-card {
   --card-paper: var(--color-card-ivory);
   --card-ink: var(--color-ink);
@@ -17,25 +23,13 @@
   color: var(--card-ink);
   text-decoration: none;
   box-shadow: var(--shadow-card-rest);
-  /* Framer Motion animates --card-rotation; the transform owns the damping so
-     mobile can flatten the scatter without a hydration mismatch.
-     The rail writes only --rail-x onto the slot, and everything else is derived
-     from it here: one property per card per frame instead of three, which cut
-     the style invalidation that dominated a scrolling frame. The defaults must
-     live on the slot, not here — declaring them here would shadow the value
-     inheriting down and pin the card to a straight, unarced position. */
   --card-rotation: 0deg;
   --rotation-damping: 1;
-  /*
-   * Promoted to its own layer. The card's paint is expensive and completely
-   * static — a four-layer blurred shadow and a tiled paper background — but
-   * its transform changes every frame while scrolling. Without promotion the
-   * transform invalidates the card's painted region and the desk behind it,
-   * which carries eight background layers, so both are repainted per frame.
-   * Promoted, they rasterise once and only the transform changes.
-   */
   will-change: transform;
-  transform: translateY(
+  transform: translate(
+      calc(
+        var(--card-overlap, 0px) * 2 * clamp(-1, calc(var(--rail-x, 0) * 3), 1)
+      ),
       calc(var(--rail-x, 0) * var(--rail-x, 0) * var(--arc-depth, 30px))
     )
     rotate(
@@ -48,19 +42,52 @@
       calc(1 - var(--rail-x, 0) * var(--rail-x, 0) * var(--arc-falloff, 0.04))
     );
   transform-origin: center center;
+  translate: calc(var(--card-x, 0) * 1px)
+    calc(var(--card-y, 0) * 1px + var(--card-hover-y, 0px));
 }
 
-/*
- * Rough stock, shared by desk cards and the article sheet. The lit noise is
- * carried as a repeating background tile rather than a live filter, so moving
- * a card only transforms it — nothing is re-composited against the backdrop
- * and nothing has to be re-filtered.
- */
+/* Shader cards replace the CSS pool with the tighter native contact shadow. */
+.desk[data-desk-renderer="shader"] .desk-card {
+  box-shadow: var(--shadow-card-contact);
+  overflow: clip;
+}
+
+.desk-card::after {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    ellipse at 50% 50%,
+    color-mix(in srgb, var(--color-paper-ivory) 20%, transparent),
+    transparent 72%
+  );
+  content: "";
+  pointer-events: none;
+  opacity: 0;
+}
+
+.desk[data-desk-renderer="shader"] .desk-card::after {
+  opacity: 1;
+  transform: var(--desk-paper-light-transform, translate3d(0, 0, 0));
+  will-change: transform;
+}
+
+.desk-card > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* Original rough paper stock is a cached tile, not a live filter. */
 .desk-card,
 .sheet-surface {
   background-image: var(--paper-tile);
   background-size: var(--paper-tile-size);
   background-repeat: repeat;
+}
+
+.desk-card[data-kind="about"] {
+  justify-content: center;
 }
 
 /* Darker paper needs light text. */
@@ -103,10 +130,6 @@
   --card-width: clamp(14rem, 18vw, 17rem);
 }
 
-.desk-card[data-kind="about"] {
-  justify-content: center;
-}
-
 /* An expanded card leaves the document so Framer can promote its sheet; the
    empty slot keeps the box the card occupied. */
 .desk-slot[data-expanded] {
@@ -118,9 +141,53 @@
   box-shadow: var(--shadow-card-focus);
 }
 
-/* Focus is signalled by the mechanisms in AGENTS 8.2 — straightened rotation,
-   deeper shadow, higher z-index and slightly larger scale. An inset border was
-   tried here too, but at any visible opacity it read as a rendering artefact. */
+.desk[data-desk-renderer="shader"] .desk-card[data-focused] {
+  box-shadow: var(--shadow-card-contact);
+}
+
+.desk[data-desk-renderer="shader"] .desk-card:focus-visible {
+  outline: none;
+  box-shadow:
+    var(--shadow-card-contact),
+    0 0 0 3px var(--color-accent-light);
+}
+
+.desk-slot[data-pointer-down] .desk-card {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.desk-rail[data-placement-pointer="mouse"] .desk-card {
+  cursor: grab;
+}
+
+.desk-rail .desk-slot[data-dragging] .desk-card {
+  cursor: grabbing;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .desk-card {
+    transition: --card-hover-y 160ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+
+  .desk-card:hover {
+    --card-hover-y: -3px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .desk-card {
+    transition: none;
+  }
+
+  .desk-card:hover {
+    --card-hover-y: 0px;
+  }
+}
+
+/* The rail signals focus with straighter rotation, higher layering and scale.
+   CSS fallback deepens the shadow; shader cards keep the contact token so CSS
+   and native shadows do not stack. */
 
 .desk-card-eyebrow {
   font-family: var(--font-sans);
@@ -146,7 +213,6 @@
   line-height: 1.55;
   color: var(--card-muted);
   margin: 0;
-  /* Descriptions are decorative next to the headline; keep cards even. */
   display: -webkit-box;
   -webkit-line-clamp: 4;
   -webkit-box-orient: vertical;

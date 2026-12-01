@@ -135,6 +135,8 @@ export const en: UIDictionary = {
   "admin.noReports": "Nothing has been reported.",
   "admin.reports": "Reported {{count}}",
 
+  "desk.resetLayout": "Reset desk",
+
   "error.notFoundTitle": "Page not found",
   "error.notFoundBody": "That card is not on the desk.",
 

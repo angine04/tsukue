@@ -3,9 +3,15 @@ import { useI18n } from "../../hooks/useI18n";
 
 interface DeskHeaderProps {
   lang: string;
+  hasPlacements?: boolean;
+  onResetPlacements?: () => void;
 }
 
-export default function DeskHeader({ lang }: DeskHeaderProps) {
+export default function DeskHeader({
+  lang,
+  hasPlacements,
+  onResetPlacements,
+}: DeskHeaderProps) {
   const { t } = useI18n(lang);
 
   return (
@@ -19,6 +25,15 @@ export default function DeskHeader({ lang }: DeskHeaderProps) {
       </div>
 
       <nav className="desk-nav">
+        {hasPlacements && (
+          <button
+            type="button"
+            data-reset-placements
+            onClick={onResetPlacements}
+          >
+            {t("desk.resetLayout")}
+          </button>
+        )}
         <a href={aboutPath()}>{t("nav.about")}</a>
       </nav>
     </header>

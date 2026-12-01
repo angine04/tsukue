@@ -127,6 +127,8 @@ export const zhHant: UIDictionary = {
   "admin.noReports": "還沒有人檢舉。",
   "admin.reports": "被檢舉 {{count}}",
 
+  "desk.resetLayout": "整理桌面",
+
   "error.notFoundTitle": "頁面不存在",
   "error.notFoundBody": "這張卡片不在桌面上。",
 

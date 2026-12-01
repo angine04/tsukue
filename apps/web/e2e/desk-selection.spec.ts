@@ -11,6 +11,7 @@ test.beforeEach(async ({ page }) => {
   await page.waitForFunction(
     () => !document.querySelector("astro-island[ssr]"),
   );
+  await page.locator('.desk-rail-wrap[data-desk-entry="complete"]').waitFor();
   const first = page.locator('.desk-card[data-kind="article"]').first();
   await first.focus();
   await expect(first).toHaveAttribute("aria-current", "true");
@@ -111,7 +112,7 @@ test.describe("clipped cards", () => {
   // Keep this pointer-clipping case independent of native touch snapping.
   test.use({ viewport: { width: 800, height: 800 } });
 
-  test("a clipped card only centres, even if focus reveals it before release", async ({
+  test("a clipped card centres on click without opening, then opens on the next click", async ({
     page,
   }) => {
     const card = page.locator('.desk-card[data-kind="article"]').first();
@@ -130,7 +131,10 @@ test.describe("clipped cards", () => {
       const box = element.getBoundingClientRect();
       const rail = element.closest(".desk-rail")!.getBoundingClientRect();
       return {
-        x: (box.x + box.width / 2 + rail.x + rail.width / 2) / 2,
+        x:
+          (Math.max(box.left, rail.left, 0) +
+            Math.min(box.right, rail.right, innerWidth)) /
+          2,
         y: box.y + box.height / 2,
       };
     });
@@ -142,9 +146,7 @@ test.describe("clipped cards", () => {
         point,
       ),
     ).toBe(true);
-    await page.mouse.move(point.x, point.y);
-    await page.mouse.down();
-    await card.focus();
+    await page.mouse.click(point.x, point.y);
     await expect
       .poll(() =>
         card.evaluate((element) => {
@@ -154,15 +156,6 @@ test.describe("clipped cards", () => {
         }),
       )
       .toBeLessThan(2);
-    expect(
-      await card.evaluate(
-        (element, point) =>
-          document.elementFromPoint(point.x, point.y)?.closest(".desk-card") ===
-          element,
-        point,
-      ),
-    ).toBe(true);
-    await page.mouse.up();
     await expect(page).toHaveURL(new URL("/", page.url()).toString());
     await expect(page.locator(".article-sheet-overlay")).toHaveCount(0);
     await expect(card).toHaveAttribute("aria-current", "true");

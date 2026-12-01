@@ -8,6 +8,7 @@ export interface UIDictionary {
 
   // Desk / Cards
   "desk.tagline": string;
+  "desk.resetLayout": string;
   "desk.readArticle": string;
   "desk.minRead": string;
   "desk.scrollLeft": string;

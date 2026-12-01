@@ -25,6 +25,11 @@
   --color-paper-warm: #c4a882;
   --color-paper-sage: #8b9a7d;
   --color-paper-clay: #b87d5e;
+  --color-room-daylight: #c1dce7;
+  --color-room-bounce: #d59a68;
+  --color-room-afternoon: #e2a15d;
+  --color-room-lamp: #f1bb70;
+  --color-room-shadow: #322114;
 
   --color-ink: #231b16;
   --color-muted: #6f6258;
@@ -57,15 +62,12 @@
   --color-line-strong: color-mix(in srgb, var(--color-muted) 35%, transparent);
   --color-wash: color-mix(in srgb, var(--color-muted) 8%, transparent);
 
-  /*
-   * A single blurred box-shadow reads as a cut-out. Real contact shadows are
-   * stacked: a tight dark line where the sheet touches, a mid falloff, and a
-   * wide ambient pool. All four are warmed and offset slightly down-right so
-   * they agree with the desk's light coming from the upper left.
-   */
+  /* Original four-layer CSS shadows remain the no-WebGL baseline. */
   --shadow-card-rest:
     0 1px 1px rgba(38, 21, 9, 0.3), 1px 3px 5px rgba(38, 21, 9, 0.16),
     2px 9px 18px rgba(38, 21, 9, 0.15), 3px 20px 38px rgba(38, 21, 9, 0.13);
+  --shadow-card-contact:
+    0 1px 1px rgba(38, 21, 9, 0.3), 1px 3px 5px rgba(38, 21, 9, 0.16);
   --shadow-card-focus:
     0 2px 3px rgba(38, 21, 9, 0.32), 2px 6px 11px rgba(38, 21, 9, 0.18),
     4px 16px 30px rgba(38, 21, 9, 0.19), 6px 34px 60px rgba(38, 21, 9, 0.16);
@@ -73,32 +75,13 @@
     0 2px 3px rgba(38, 21, 9, 0.3), 2px 8px 16px rgba(38, 21, 9, 0.16),
     4px 22px 44px rgba(38, 21, 9, 0.18), 8px 48px 88px rgba(38, 21, 9, 0.16);
 
-  /*
-   * Paper and wood grain, baked into small repeating tiles.
-   *
-   * These are the same feTurbulence + feDiffuseLighting pair the page used to
-   * run live, with stitchTiles so the tile repeats seamlessly. Running them as
-   * a live `filter` on each card meant the browser had to re-composite that
-   * filtered layer against its backdrop every time the card moved — which is
-   * every frame while scrolling. A tile is a static background: the browser
-   * rasterises it once and repeats it, so a moving card is a pure transform.
-   *
-   * The shading strength is carried in the tile's alpha, so no blend mode is
-   * needed either. Alpha rises where the lit noise falls, turning the bright
-   * crevices of the lighting into the dark ink of the grain.
-   */
+  /* Original paper and wood tiles are rasterised once, not filtered per frame. */
   --paper-tile: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256'%3E%3Cfilter id='p' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.04' numOctaves='5' seed='3' stitchTiles='stitch' result='n'/%3E%3CfeDiffuseLighting in='n' lighting-color='%23fff' surfaceScale='2'%3E%3CfeDistantLight azimuth='45' elevation='60'/%3E%3C/feDiffuseLighting%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.24 0 0 0 0 0.16 0 0 0 0 0.1 -0.1667 -0.1667 -0.1667 0 0.5'/%3E%3C/filter%3E%3Crect width='256' height='256' filter='url(%23p)'/%3E%3C/svg%3E");
   --paper-tile-size: 256px 256px;
 
   --wood-tile: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='512' height='512'%3E%3Cfilter id='w' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.32 0.004' numOctaves='4' seed='9' stitchTiles='stitch' result='g'/%3E%3CfeDiffuseLighting in='g' lighting-color='%23fff' surfaceScale='1.6'%3E%3CfeDistantLight azimuth='100' elevation='55'/%3E%3C/feDiffuseLighting%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.2 0 0 0 0 0.12 0 0 0 0 0.06 -0.1133 -0.1133 -0.1133 0 0.34'/%3E%3C/filter%3E%3Crect width='512' height='512' filter='url(%23w)'/%3E%3C/svg%3E");
   --wood-tile-size: 512px 512px;
 
-  /*
-   * Desk lighting as a lamp above the surface: a broad warm pool near the
-   * top, a directional falloff down the page, plank seams and long grain at
-   * non-harmonic periods so the stripes do not beat, then a wide vignette
-   * that is heavier towards the bottom where the light falls off.
-   */
   --desk-texture-image:
     radial-gradient(
       78% 58% at 50% -6%,

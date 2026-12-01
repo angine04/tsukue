@@ -136,6 +136,8 @@ export const ko: UIDictionary = {
   "admin.noReports": "신고된 것이 없습니다.",
   "admin.reports": "신고 {{count}}",
 
+  "desk.resetLayout": "책상 정리",
+
   "error.notFoundTitle": "페이지를 찾을 수 없습니다",
   "error.notFoundBody": "그 카드는 책상 위에 없습니다.",
 

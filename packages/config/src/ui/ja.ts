@@ -136,6 +136,8 @@ export const ja: UIDictionary = {
   "admin.noReports": "通報はまだありません。",
   "admin.reports": "通報 {{count}}",
 
+  "desk.resetLayout": "机を整える",
+
   "error.notFoundTitle": "ページが見つかりません",
   "error.notFoundBody": "そのカードは机の上にありません。",
 

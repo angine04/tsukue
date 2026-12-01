@@ -128,6 +128,8 @@ export const zhHans: UIDictionary = {
   "admin.noReports": "还没有人举报。",
   "admin.reports": "被举报 {{count}}",
 
+  "desk.resetLayout": "整理桌面",
+
   "error.notFoundTitle": "页面不存在",
   "error.notFoundBody": "这张卡片不在桌面上。",
 

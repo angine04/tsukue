@@ -55,6 +55,9 @@ export const zhHant: UIDictionary = {
   "newsletter.unsubscribed.body": "這個信箱已從名單移除，不會再收到任何郵件。",
   "newsletter.invalid.title": "連結無效",
   "newsletter.invalid.body": "這不是本站發出的連結，或者它已經失效。",
+  "newsletter.confirm.title": "確認訂閱",
+  "newsletter.confirm.body": "點擊下方按鈕確認此電子郵件地址。",
+  "newsletter.confirm.action": "確認訂閱",
 
   "comment.unsubscribed.title": "已停止通知",
   "comment.unsubscribed.body":
@@ -107,7 +110,14 @@ export const zhHant: UIDictionary = {
   "admin.send": "傳送",
   "admin.sending": "傳送中…",
   "admin.sendResult":
-    "已寄出 {{sent}} 封，失敗 {{failed}} 封，略過 {{skipped}} 封。",
+    "已寄出 {{sent}} 封，失敗 {{failed}} 封，略過 {{skipped}} 封，結果不明 {{uncertain}} 封。剩餘 {{queued}} 封。",
+  "admin.sendContinue": "繼續寄送",
+  "admin.sendComplete": "寄送已完成。",
+  "admin.sendUncertain": "結果不明的郵件不會自動重試，以避免重複寄送。",
+  "admin.campaignStorageUnavailable":
+    "無法在此分頁儲存或還原寄送工作。請允許工作階段儲存後再寄送。",
+  "admin.mailNotConfigured":
+    "郵件寄送已關閉或尚未設定。本次請求未寄出郵件，既有寄送工作會保留。",
   "admin.subscriberStatus.pending": "待確認",
   "admin.subscriberStatus.active": "已確認",
   "admin.subscriberStatus.unsubscribed": "已取消訂閱",

@@ -8,7 +8,11 @@ import type {
   NewsletterSendResult,
   SubscriberStatus as SubscriberStatusValue,
 } from "@tsukue/types";
-import { newsletterTemplate, unsubscribeHeaders } from "@tsukue/mail";
+import {
+  createMailProvider,
+  newsletterTemplate,
+  unsubscribeHeaders,
+} from "@tsukue/mail";
 import type { AdminApp } from "../admin/routes.js";
 import { decryptEmail } from "../crypto.js";
 import { sendLoggedMail } from "../mail/log.js";
@@ -16,19 +20,13 @@ import { insertAuditEntry } from "../store.js";
 import { newsletterLink } from "./links.js";
 import {
   countSubscribersByStatus,
+  getActiveSubscriberById,
   listSubscribersByStatus,
   type SubscriberRow,
 } from "./store.js";
 
-/**
- * How many subscribers one send reaches in a single request.
- *
- * Bounded by the platform rather than by politeness: a Worker invocation may
- * open 50 subrequests on the free plan, and each message is one. A list larger
- * than this needs a Queue and a consumer — which is the point at which a
- * personal blog has stopped being one.
- */
-const SEND_BATCH_LIMIT = 40;
+const DELIVERY_BATCH_LIMIT = 6;
+const RUNNER_LEASE_SECONDS = 90;
 
 function fail(code: string, message: string) {
   return { ok: false as const, error: { code, message } };
@@ -117,15 +115,7 @@ export function registerNewsletterAdminRoutes(app: AdminApp): void {
     });
   });
 
-  /**
-   * Sends one newsletter to every active subscriber.
-   *
-   * Deliberately synchronous and bounded: it reports what it did rather than
-   * claiming a job was queued, because a template that pretends to have a queue
-   * is worse than one that admits the limit. A failure to one address is
-   * counted and logged, and does not stop the rest — the common cause is a
-   * single bad address, and aborting the send would punish everyone else for it.
-   */
+  /** Each request claims a small slice from the persisted campaign delivery set. */
   app.post("/admin/newsletter/send", async (c) => {
     let payload: unknown;
     try {
@@ -137,96 +127,260 @@ export function registerNewsletterAdminRoutes(app: AdminApp): void {
     const parsed = SendNewsletterInputSchema.safeParse(payload);
     if (!parsed.success) {
       return c.json(
-        fail("INVALID_REQUEST", "A subject and a body are both required."),
+        fail(
+          "INVALID_REQUEST",
+          "A campaign ID, subject and body are required.",
+        ),
         400,
       );
     }
 
+    const now = new Date();
     const encryptionKey = c.env.EMAIL_ENCRYPTION_KEY;
     const from = c.env.MAIL_FROM;
-    const rows = await listSubscribersByStatus(c.env.DB, {
-      status: "active",
-      limit: SEND_BATCH_LIMIT,
-    });
-
-    if (!encryptionKey || !from) {
-      // Recorded, not merely refused: a send that never left is exactly what a
-      // moderator goes looking for when nobody received it.
+    let providerConfigured = false;
+    try {
+      providerConfigured = Boolean(createMailProvider(c.env));
+    } catch {
+      providerConfigured = false;
+    }
+    if (!encryptionKey || !from || !providerConfigured) {
       const reason = "Sending mail is not configured.";
       await sendLoggedMail(c.env, { category: "newsletter", reason });
-      console.error(`Newsletter send rejected: ${reason}`);
+      const existing = await c.env.DB.prepare(
+        "SELECT id FROM newsletter_campaigns WHERE id = ?",
+      )
+        .bind(parsed.data.campaignId)
+        .first<{ id: string }>();
+      return existing
+        ? c.json(fail("CAMPAIGN_PAUSED", reason), 503)
+        : c.json(fail("NOT_CONFIGURED", reason), 500);
+    }
+
+    await c.env.DB.prepare(
+      `INSERT OR IGNORE INTO newsletter_campaigns (id, subject, body, created_at)
+       VALUES (?, ?, ?, ?)`,
+    )
+      .bind(
+        parsed.data.campaignId,
+        parsed.data.subject,
+        parsed.data.body,
+        now.toISOString(),
+      )
+      .run();
+    const campaign = await c.env.DB.prepare(
+      "SELECT id, subject, body, completed_at FROM newsletter_campaigns WHERE id = ?",
+    )
+      .bind(parsed.data.campaignId)
+      .first<{
+        id: string;
+        subject: string;
+        body: string;
+        completed_at: string | null;
+      }>();
+    if (
+      !campaign ||
+      campaign.subject !== parsed.data.subject ||
+      campaign.body !== parsed.data.body
+    ) {
       return c.json(
-        fail("NOT_CONFIGURED", "Sending mail is not configured."),
-        500,
+        fail("CAMPAIGN_CONFLICT", "Campaign details do not match."),
+        409,
       );
     }
 
-    let sent = 0;
-    let failed = 0;
-    for (const row of rows) {
-      const unsubscribeUrl = newsletterLink(
-        "/unsubscribe",
-        row.unsubscribe_token,
-      );
+    const runnerToken = crypto.randomUUID();
+    const leaseUntil = new Date(
+      Date.now() + RUNNER_LEASE_SECONDS * 1000,
+    ).toISOString();
+    const lease = await c.env.DB.prepare(
+      `UPDATE newsletter_campaigns SET lease_token = ?, lease_until = ?
+       WHERE id = ? AND (lease_until IS NULL OR lease_until < ?)
+       RETURNING id`,
+    )
+      .bind(runnerToken, leaseUntil, campaign.id, now.toISOString())
+      .all<{ id: string }>();
 
-      let to: string;
-      try {
-        to = await decryptEmail(row.email_encrypted, encryptionKey);
-      } catch (error) {
-        failed += 1;
-        const reason = "The subscriber's address could not be decrypted.";
-        await sendLoggedMail(c.env, { category: "newsletter", reason });
-        console.error(
-          `Newsletter delivery failed for ${row.id}: ${reason}; ${String(error)}`,
+    if (lease.results.length === 1) {
+      await c.env.DB.prepare(
+        `UPDATE newsletter_deliveries SET status = 'uncertain', error = 'Runner ended during delivery'
+         WHERE campaign_id = ? AND status = 'sending'`,
+      )
+        .bind(campaign.id)
+        .run();
+
+      await c.env.DB.prepare(
+        `UPDATE newsletter_deliveries SET status = 'skipped'
+         WHERE campaign_id = ? AND status = 'queued'
+           AND NOT EXISTS (
+             SELECT 1 FROM newsletter_subscribers s
+             WHERE s.id = newsletter_deliveries.subscriber_id AND s.status = 'active'
+           )`,
+      )
+        .bind(campaign.id)
+        .run();
+
+      for (let index = 0; index < DELIVERY_BATCH_LIMIT; index += 1) {
+        const claimToken = crypto.randomUUID();
+        const claim = await c.env.DB.prepare(
+          `UPDATE newsletter_deliveries SET status = 'sending', claim_token = ?, claimed_at = ?
+           WHERE campaign_id = ? AND status = 'queued'
+             AND subscriber_id = (
+               SELECT d.subscriber_id FROM newsletter_deliveries d
+               JOIN newsletter_subscribers s ON s.id = d.subscriber_id
+               WHERE d.campaign_id = ? AND d.status = 'queued' AND s.status = 'active'
+               ORDER BY d.subscriber_id LIMIT 1
+             ) RETURNING subscriber_id`,
+        )
+          .bind(claimToken, new Date().toISOString(), campaign.id, campaign.id)
+          .all<{ subscriber_id: string }>();
+        const delivery = claim.results[0];
+        if (!delivery) break;
+
+        const row = await getActiveSubscriberById(
+          c.env.DB,
+          delivery.subscriber_id,
         );
-        continue;
+        if (!row) {
+          await c.env.DB.prepare(
+            `UPDATE newsletter_deliveries SET status = 'skipped', claim_token = NULL
+             WHERE campaign_id = ? AND subscriber_id = ? AND claim_token = ?`,
+          )
+            .bind(campaign.id, delivery.subscriber_id, claimToken)
+            .run();
+          continue;
+        }
+
+        let deliveryStatus: "sent" | "failed" | "uncertain" = "sent";
+        let deliveryError: string | null = null;
+        let to: string;
+        try {
+          to = await decryptEmail(row.email_encrypted, encryptionKey);
+        } catch (error) {
+          deliveryStatus = "failed";
+          deliveryError = "The subscriber's address could not be decrypted.";
+          await sendLoggedMail(c.env, {
+            category: "newsletter",
+            reason: deliveryError,
+          });
+          console.error(
+            `Newsletter delivery failed for ${row.id}: ${String(error)}`,
+          );
+          await c.env.DB.prepare(
+            `UPDATE newsletter_deliveries SET status = ?, error = ?, claim_token = NULL
+             WHERE campaign_id = ? AND subscriber_id = ? AND claim_token = ?`,
+          )
+            .bind(
+              deliveryStatus,
+              deliveryError,
+              campaign.id,
+              delivery.subscriber_id,
+              claimToken,
+            )
+            .run();
+          continue;
+        }
+
+        const stillActive = await getActiveSubscriberById(c.env.DB, row.id);
+        if (!stillActive) {
+          await c.env.DB.prepare(
+            `UPDATE newsletter_deliveries SET status = 'skipped', claim_token = NULL
+             WHERE campaign_id = ? AND subscriber_id = ? AND claim_token = ?`,
+          )
+            .bind(campaign.id, delivery.subscriber_id, claimToken)
+            .run();
+          continue;
+        }
+        const unsubscribeUrl = newsletterLink(
+          "/unsubscribe",
+          row.unsubscribe_token,
+        );
+        const sendResult = await sendLoggedMail(c.env, {
+          category: "newsletter",
+          message: {
+            to,
+            from,
+            subject: campaign.subject,
+            html: newsletterTemplate({
+              subject: campaign.subject,
+              body: campaign.body,
+              unsubscribeUrl,
+            }),
+            headers: unsubscribeHeaders(unsubscribeUrl),
+          },
+        });
+        if (!sendResult.ok) {
+          deliveryStatus = "uncertain";
+          deliveryError =
+            "Provider response failed or was unreachable; delivery outcome is uncertain.";
+          console.error(
+            `Newsletter delivery outcome is uncertain for ${row.id}: ${sendResult.error}`,
+          );
+        }
+
+        await c.env.DB.prepare(
+          `UPDATE newsletter_deliveries SET status = ?, error = ?, claim_token = NULL
+           WHERE campaign_id = ? AND subscriber_id = ? AND claim_token = ?`,
+        )
+          .bind(
+            deliveryStatus,
+            deliveryError,
+            campaign.id,
+            delivery.subscriber_id,
+            claimToken,
+          )
+          .run();
       }
 
-      const result = await sendLoggedMail(c.env, {
-        category: "newsletter",
-        message: {
-          to,
-          from,
-          subject: parsed.data.subject,
-          html: newsletterTemplate({
-            subject: parsed.data.subject,
-            body: parsed.data.body,
-            unsubscribeUrl,
-          }),
-          // Both headers, on every newsletter: this is what lets a mailbox
-          // provider offer unsubscribe without the reader hunting for a link.
-          headers: unsubscribeHeaders(unsubscribeUrl),
-        },
-      });
-      if (result.ok) {
-        sent += 1;
-      } else {
-        failed += 1;
-        console.error(
-          `Newsletter delivery failed for ${row.id}: ${result.error}`,
-        );
-      }
+      await c.env.DB.prepare(
+        `UPDATE newsletter_campaigns SET lease_token = NULL, lease_until = NULL
+         WHERE id = ? AND lease_token = ?`,
+      )
+        .bind(campaign.id, runnerToken)
+        .run();
     }
 
-    const counts = await countSubscribersByStatus(c.env.DB);
+    const { results: totals } = await c.env.DB.prepare(
+      `SELECT status, COUNT(*) AS count FROM newsletter_deliveries
+       WHERE campaign_id = ? GROUP BY status`,
+    )
+      .bind(campaign.id)
+      .all<{ status: string; count: number }>();
+    const progress: Record<string, number> = {};
+    for (const row of totals) progress[row.status] = row.count;
+    const queued = progress.queued ?? 0;
+    const sending = progress.sending ?? 0;
+    const complete = queued === 0 && sending === 0;
     const result: NewsletterSendResult = {
-      sent,
-      failed,
-      skipped: Math.max(0, (counts.active ?? 0) - rows.length),
+      campaignId: campaign.id,
+      sent: progress.sent ?? 0,
+      failed: progress.failed ?? 0,
+      skipped: progress.skipped ?? 0,
+      uncertain: progress.uncertain ?? 0,
+      queued,
+      complete,
+      busy: lease.results.length === 0,
     };
 
-    // Recorded like every other moderation action: a send is the one thing an
-    // operator can do here that cannot be taken back.
-    await insertAuditEntry(c.env.DB, {
-      id: crypto.randomUUID(),
-      action: "newsletter.send",
-      entityType: "newsletter",
-      entityId: crypto.randomUUID(),
-      actor: c.get("actor"),
-      details: `"${parsed.data.subject.slice(0, 120)}": sent ${sent}, failed ${failed}, skipped ${result.skipped}`,
-      createdAt: new Date().toISOString(),
-    });
-
+    if (complete && !campaign.completed_at) {
+      const completed = await c.env.DB.prepare(
+        `UPDATE newsletter_campaigns SET completed_at = ?
+         WHERE id = ? AND completed_at IS NULL RETURNING id`,
+      )
+        .bind(new Date().toISOString(), campaign.id)
+        .all<{ id: string }>();
+      if (completed.results.length === 1) {
+        await insertAuditEntry(c.env.DB, {
+          id: crypto.randomUUID(),
+          action: "newsletter.send",
+          entityType: "newsletter",
+          entityId: campaign.id,
+          actor: c.get("actor"),
+          details: `"${campaign.subject.slice(0, 120)}": sent ${result.sent}, failed ${result.failed}, skipped ${result.skipped}, uncertain ${result.uncertain}`,
+          createdAt: new Date().toISOString(),
+        });
+      }
+    }
     return c.json({ ok: true as const, data: result });
   });
 }

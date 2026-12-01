@@ -56,6 +56,9 @@ export const zhHans: UIDictionary = {
     "这个邮箱已从名单中移除，不会再收到任何邮件。",
   "newsletter.invalid.title": "链接无效",
   "newsletter.invalid.body": "这不是本站发出的链接，或者它已经失效。",
+  "newsletter.confirm.title": "确认订阅",
+  "newsletter.confirm.body": "点击下方按钮确认此邮箱地址。",
+  "newsletter.confirm.action": "确认订阅",
 
   "comment.unsubscribed.title": "已停止通知",
   "comment.unsubscribed.body":
@@ -108,7 +111,14 @@ export const zhHans: UIDictionary = {
   "admin.send": "发送",
   "admin.sending": "发送中…",
   "admin.sendResult":
-    "已发送 {{sent}} 封，失败 {{failed}} 封，跳过 {{skipped}} 封。",
+    "已发送 {{sent}} 封，失败 {{failed}} 封，跳过 {{skipped}} 封，结果未知 {{uncertain}} 封。剩余 {{queued}} 封。",
+  "admin.sendContinue": "继续发送",
+  "admin.sendComplete": "发送已完成。",
+  "admin.sendUncertain": "结果未知的邮件不会自动重试，以避免重复发送。",
+  "admin.campaignStorageUnavailable":
+    "无法在此标签页保存或恢复发送任务。请允许会话存储后再发送。",
+  "admin.mailNotConfigured":
+    "邮件发送已关闭或尚未配置。本次请求未发送邮件，已有发送任务会保留。",
   "admin.subscriberStatus.pending": "待确认",
   "admin.subscriberStatus.active": "已确认",
   "admin.subscriberStatus.unsubscribed": "已退订",

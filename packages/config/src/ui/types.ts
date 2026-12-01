@@ -63,6 +63,9 @@ export interface UIDictionary {
   "newsletter.unsubscribed.body": string;
   "newsletter.invalid.title": string;
   "newsletter.invalid.body": string;
+  "newsletter.confirm.title": string;
+  "newsletter.confirm.body": string;
+  "newsletter.confirm.action": string;
 
   // Admin
   "admin.title": string;
@@ -108,6 +111,11 @@ export interface UIDictionary {
   "admin.send": string;
   "admin.sending": string;
   "admin.sendResult": string;
+  "admin.sendContinue": string;
+  "admin.sendComplete": string;
+  "admin.sendUncertain": string;
+  "admin.campaignStorageUnavailable": string;
+  "admin.mailNotConfigured": string;
   "admin.subscriberStatus.pending": string;
   "admin.subscriberStatus.active": string;
   "admin.subscriberStatus.unsubscribed": string;

@@ -73,13 +73,13 @@ export const UnsubscribeInputSchema = z.object({
 export type UnsubscribeInput = z.infer<typeof UnsubscribeInputSchema>;
 
 /**
- * A newsletter about to go to every active subscriber.
+ * A persisted campaign and its immutable message content.
  *
- * `body` is the operator's own HTML rather than reader input — the one place in
- * this codebase where markup passes through unescaped, and part of why sending
- * sits behind admin authentication.
+ * The client-generated campaign ID is reused for every bounded continuation.
+ * `body` is moderator-supplied HTML and this endpoint is behind admin auth.
  */
 export const SendNewsletterInputSchema = z.object({
+  campaignId: z.string().uuid(),
   subject: z.string().trim().min(1).max(200),
   body: z.string().trim().min(1).max(20_000),
 });

@@ -27,24 +27,19 @@ const READ_COLUMNS = `id, email_encrypted, email_hash, status, confirm_token,
   unsubscribe_token, created_at, confirmed_at, unsubscribed_at`;
 
 /**
- * Records a request to subscribe, or re-records one for an address already here.
+ * Atomically creates a pending subscriber or admits a permitted repeat request.
  *
- * An upsert rather than an insert: one row per address is what the UNIQUE index
- * on `email_hash` is for, and it is also what lets somebody who left and then
- * changed their mind come back — a second row would leave the first one eligible
- * for the next send.
- *
- * `created_at` is rewritten on conflict so it always means "when this address
- * last asked", which is what the resend cooldown measures, and the confirmation
- * and unsubscribe dates are cleared because the request starts over. The confirm
- * token is replaced with the new one; the unsubscribe token is deliberately left
- * as it was, so a link in an email sent months ago keeps working.
+ * The conflict predicate admits terminal rows for resubscription and pending
+ * rows after the cooldown. Active rows and recent pending rows remain untouched,
+ * so a concurrent request cannot replace a fresh confirmation token. The old
+ * unsubscribe token remains valid across resubscriptions.
  */
-export async function upsertPendingSubscriber(
+export async function admitPendingSubscriber(
   db: D1Database,
   subscriber: NewSubscriber,
-): Promise<void> {
-  await db
+  cooldownMinutes: number,
+): Promise<boolean> {
+  const result = await db
     .prepare(
       `INSERT INTO newsletter_subscribers
          (id, email_encrypted, email_hash, status, confirm_token, unsubscribe_token, created_at)
@@ -55,7 +50,11 @@ export async function upsertPendingSubscriber(
          confirm_token = excluded.confirm_token,
          created_at = excluded.created_at,
          confirmed_at = NULL,
-         unsubscribed_at = NULL`,
+         unsubscribed_at = NULL
+       WHERE newsletter_subscribers.status IN ('unsubscribed', 'bounced', 'complained')
+          OR (newsletter_subscribers.status = 'pending'
+              AND julianday(newsletter_subscribers.created_at) <= julianday(excluded.created_at, ?))
+       RETURNING id`,
     )
     .bind(
       subscriber.id,
@@ -64,8 +63,10 @@ export async function upsertPendingSubscriber(
       subscriber.confirmToken,
       subscriber.unsubscribeToken,
       subscriber.createdAt,
+      `-${cooldownMinutes} minutes`,
     )
-    .run();
+    .all<{ id: string }>();
+  return result.results.length === 1;
 }
 
 async function firstBy(
@@ -82,13 +83,6 @@ async function firstBy(
   return row ?? null;
 }
 
-export function getSubscriberByEmailHash(
-  db: D1Database,
-  emailHash: string,
-): Promise<SubscriberRow | null> {
-  return firstBy(db, "email_hash", emailHash);
-}
-
 export function getSubscriberByConfirmToken(
   db: D1Database,
   token: string,
@@ -102,39 +96,36 @@ export function getSubscriberByUnsubscribeToken(
 ): Promise<SubscriberRow | null> {
   return firstBy(db, "unsubscribe_token", token);
 }
+export async function getActiveSubscriberById(
+  db: D1Database,
+  id: string,
+): Promise<SubscriberRow | null> {
+  const row = await db
+    .prepare(
+      `SELECT ${READ_COLUMNS} FROM newsletter_subscribers
+       WHERE id = ? AND status = 'active'`,
+    )
+    .bind(id)
+    .first<SubscriberRow>();
+  return row ?? null;
+}
 
-/**
- * Moves a pending subscriber to active.
- *
- * The confirm token is deliberately left in place rather than consumed. Nulling
- * it looked tidier and broke the common case: Outlook and most corporate mail
- * filters fetch links to scan them, so the prefetch would spend the token and
- * the reader's own click would arrive at "that link is not valid". Reuse is safe
- * because confirming is idempotent — and this is only ever called for a
- * subscriber still pending, so a link in an old email cannot resurrect somebody
- * who has since unsubscribed.
- */
 export async function confirmSubscriber(
   db: D1Database,
-  input: { id: string; confirmedAt: string },
-): Promise<void> {
-  await db
+  input: { id: string; token: string; confirmedAt: string },
+): Promise<boolean> {
+  const result = await db
     .prepare(
       `UPDATE newsletter_subscribers
        SET status = 'active', confirmed_at = ?
-       WHERE id = ?`,
+       WHERE id = ? AND status = 'pending' AND confirm_token = ?
+       RETURNING id`,
     )
-    .bind(input.confirmedAt, input.id)
-    .run();
+    .bind(input.confirmedAt, input.id, input.token)
+    .all<{ id: string }>();
+  return result.results.length === 1;
 }
 
-/**
- * Stops sending to an address.
- *
- * The row stays, and the unsubscribe token stays with it: a form the reader
- * filled in months ago must not be able to put them back on the list, and a
- * link in an old email must keep working.
- */
 export async function unsubscribeSubscriber(
   db: D1Database,
   input: { id: string; unsubscribedAt: string },
@@ -149,7 +140,6 @@ export async function unsubscribeSubscriber(
     .run();
 }
 
-/** The list an operator works from, newest first. */
 export async function listSubscribersByStatus(
   db: D1Database,
   input: { status: SubscriberStatus; limit?: number },

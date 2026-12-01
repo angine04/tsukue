@@ -1,5 +1,10 @@
 import { Hono } from "hono";
-import { SITE_NAME, newsletterResultPath } from "@tsukue/config";
+import {
+  DEFAULT_ROUTE_CONFIG,
+  SITE_NAME,
+  newsletterResultPath,
+  ui,
+} from "@tsukue/config";
 import {
   NewsletterTokenQuerySchema,
   SubscribeInputSchema,
@@ -20,12 +25,11 @@ import { verifyTurnstile } from "../turnstile.js";
 import { newsletterLink } from "./links.js";
 import { sendLoggedMail } from "../mail/log.js";
 import {
+  admitPendingSubscriber,
   confirmSubscriber,
   getSubscriberByConfirmToken,
-  getSubscriberByEmailHash,
   getSubscriberByUnsubscribeToken,
   unsubscribeSubscriber,
-  upsertPendingSubscriber,
   type SubscriberRow,
 } from "./store.js";
 
@@ -146,32 +150,21 @@ export function createNewsletterApp() {
 
     const email = normaliseEmail(parsed.data.email);
     const emailHash = await hashEmail(email, salt);
-    const existing = await getSubscriberByEmailHash(c.env.DB, emailHash);
     const now = new Date();
-
-    if (existing?.status === "active") {
-      return c.json(ACCEPTED, 202);
-    }
-
-    const askedRecently =
-      existing?.status === "pending" &&
-      now.getTime() - Date.parse(existing.created_at) <
-        CONFIRM_COOLDOWN_MINUTES * 60_000;
-    if (askedRecently) {
-      // Sending again this soon is the abuse this endpoint would otherwise
-      // offer, so the answer is the same and no mail goes out.
-      return c.json(ACCEPTED, 202);
-    }
-
     const confirmToken = randomToken();
-    await upsertPendingSubscriber(c.env.DB, {
-      id: crypto.randomUUID(),
-      emailHash,
-      emailEncrypted: await encryptEmail(email, encryptionKey),
-      confirmToken,
-      unsubscribeToken: randomToken(),
-      createdAt: now.toISOString(),
-    });
+    const admitted = await admitPendingSubscriber(
+      c.env.DB,
+      {
+        id: crypto.randomUUID(),
+        emailHash,
+        emailEncrypted: await encryptEmail(email, encryptionKey),
+        confirmToken,
+        unsubscribeToken: randomToken(),
+        createdAt: now.toISOString(),
+      },
+      CONFIRM_COOLDOWN_MINUTES,
+    );
+    if (!admitted) return c.json(ACCEPTED, 202);
 
     try {
       await sendLoggedMail(c.env, {
@@ -187,58 +180,82 @@ export function createNewsletterApp() {
         },
       });
     } catch (error) {
-      // Logged, not surfaced. The row is stored, the reader can ask again after
-      // the cooldown, and an error here would be visible only to callers who
-      // are *not* already subscribed — which is the one thing the response is
-      // not allowed to reveal.
       console.error(`Confirmation email failed: ${String(error)}`);
     }
 
     return c.json(ACCEPTED, 202);
   });
 
-  /**
-   * The link in the confirmation email.
-   *
-   * A GET that changes state, which is what every double opt-in link is, and it
-   * carries that form's usual caveat: a mail provider that prefetches links to
-   * scan them (Outlook, and most corporate filters) confirms on the reader's
-   * behalf. Two properties keep that from mattering — the token survives being
-   * used, so the reader's own click still reads as success, and only a *pending*
-   * subscriber is ever moved, so no link can undo a later unsubscribe.
-   */
   app.get("/newsletter/confirm", async (c) => {
     const parsed = NewsletterTokenQuerySchema.safeParse({
       token: c.req.query("token"),
     });
-    const token = parsed.success ? parsed.data.token : undefined;
+    if (!parsed.success)
+      return c.redirect(newsletterResultPath("invalid"), 302);
+    const subscriber = await getSubscriberByConfirmToken(
+      c.env.DB,
+      parsed.data.token,
+    );
+    if (!subscriber || subscriber.status !== "pending") {
+      return c.redirect(newsletterResultPath("invalid"), 302);
+    }
+    const token = parsed.data.token.replace(/[&<>"']/g, (character) => {
+      const entities: Record<string, string> = {
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;",
+      };
+      return entities[character] ?? character;
+    });
+    const lang = DEFAULT_ROUTE_CONFIG.defaultLang;
+    c.header("Cache-Control", "no-store, private");
+    c.header("X-Robots-Tag", "noindex, nofollow");
+    return c.html(`<!doctype html>
+<html lang="${lang}">
+  <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${ui("newsletter.confirm.title", lang)} · ${SITE_NAME}</title></head>
+  <body>
+    <main>
+      <h1>${ui("newsletter.confirm.title", lang)}</h1>
+      <p>${ui("newsletter.confirm.body", lang)}</p>
+      <form method="post" action="/api/newsletter/confirm">
+        <input type="hidden" name="token" value="${token}">
+        <button type="submit">${ui("newsletter.confirm.action", lang)}</button>
+      </form>
+    </main>
+  </body>
+</html>`);
+  });
+
+  app.post("/newsletter/confirm", async (c) => {
+    let token: string | undefined;
+    try {
+      const body = await c.req.parseBody();
+      const parsed = NewsletterTokenQuerySchema.safeParse({
+        token: body.token,
+      });
+      if (parsed.success) token = parsed.data.token;
+    } catch {
+      token = undefined;
+    }
     const subscriber = token
       ? await getSubscriberByConfirmToken(c.env.DB, token)
       : null;
-    if (!subscriber) {
-      return c.redirect(newsletterResultPath("invalid"), 302);
+    if (!token || !subscriber || subscriber.status !== "pending") {
+      return c.redirect(newsletterResultPath("invalid"), 303);
     }
-
-    // Already confirmed, so this is a second click or a link a mail client
-    // fetched before the reader got to it. Either way it reads as success: the
-    // token is not consumed precisely so that this is indistinguishable from
-    // the first click.
-    if (subscriber.status === "active") {
-      return c.redirect(newsletterResultPath("confirmed"), 302);
-    }
-
-    // Anything else — unsubscribed, bounced, complained — is not pending, and a
-    // link from an old email must not put somebody back on a list they left.
-    if (subscriber.status !== "pending") {
-      return c.redirect(newsletterResultPath("invalid"), 302);
-    }
-
-    await confirmSubscriber(c.env.DB, {
+    const confirmed = await confirmSubscriber(c.env.DB, {
       id: subscriber.id,
+      token,
       confirmedAt: new Date().toISOString(),
     });
-    return c.redirect(newsletterResultPath("confirmed"), 302);
+    return c.redirect(
+      newsletterResultPath(confirmed ? "confirmed" : "invalid"),
+      303,
+    );
   });
+
   app.get("/newsletter/unsubscribe", async (c) => {
     const parsed = NewsletterTokenQuerySchema.safeParse({
       token: c.req.query("token"),

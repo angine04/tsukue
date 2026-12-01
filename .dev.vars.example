@@ -40,10 +40,10 @@ ADMIN_TOKEN=dev-admin-token
 # ACCESS_TEAM_DOMAIN=yourteam.cloudflareaccess.com
 # ACCESS_AUD=your-access-application-audience-tag
 
-# Mail is optional locally and off by default: with no provider configured the
-# send endpoints answer NOT_CONFIGURED instead of pretending to send. To exercise
-# it, uncomment and point MAIL_ENDPOINT at something that accepts a POST — see
-# the README for the provider names.
+# Mail is off by default. Missing configuration refuses new sends; an existing
+# campaign stays paused rather than losing its ID or delivery history. Keep all
+# these settings absent on the demo and Preview. Local tests may use a loopback
+# HTTP sink; see README for delivery and recovery semantics.
 # MAIL_PROVIDER=http
 # MAIL_ENDPOINT=http://127.0.0.1:8787/send
 # MAIL_TOKEN=

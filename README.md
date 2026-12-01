@@ -20,6 +20,7 @@ A tactile, editorial blog template built with Astro, React, and Hono. Designed t
 - **Comments API** — `GET /api/comments` returns approved comments only; `POST /api/comments` validates, verifies Turnstile, rate-limits, detects duplicates and stores everything as _pending_. Addresses are hashed for lookup and encrypted for sending; IPs are salted-hashed, never stored raw
 - **Comment Thread** — A reader-facing thread and form at the foot of every article sheet, inside the same island, so it works the same whether the card was clicked or the URL was opened directly. Bodies render as plain text with only `http(s)` links linkified; nothing a reader types can become markup
 - **Moderation Dashboard** — A queue at `/admin` for approving, hiding, deleting and marking comments as spam, plus replies published as the site author. Every action is written to an audit log, and the API behind it refuses anything unauthenticated
+- **Newsletter** — Double opt-in requires an explicit confirmation form submission, not an email scanner's GET. Authenticated campaigns snapshot recipients atomically and continue in bounded batches, with persisted delivery outcomes
 - **SEO** — Canonical URLs, `hreflang` alternates, RSS, sitemap, and robots.txt
 - **Build-Time Content Validation** — Reserved slugs, conflicting routes, duplicate translation pairs, unsupported language tags, and drafts fail the build
 - **CSS-Only Textures** — Paper grain and wood grain drawn with gradients; the site requests no texture images
@@ -27,7 +28,6 @@ A tactile, editorial blog template built with Astro, React, and Hono. Designed t
 
 ### Planned
 
-- **Newsletter** — Double opt-in subscription with unsubscribe support, and subscriber management in the dashboard
 - **Reader Replies** — The API and schema support replies one level deep and the dashboard publishes the author's; readers have no reply control yet
 - **Reply notifications** — A reply is stored and displayed, but nobody is emailed about it yet
 

@@ -61,6 +61,10 @@ export const ja: UIDictionary = {
   "newsletter.invalid.title": "リンクが無効です",
   "newsletter.invalid.body":
     "このサイトが発行したリンクではないか、すでに無効になっています。",
+  "newsletter.confirm.title": "購読を確認",
+  "newsletter.confirm.body":
+    "下のボタンを押して、このメールアドレスの購読を確認してください。",
+  "newsletter.confirm.action": "購読を確認する",
 
   "comment.unsubscribed.title": "通知を停止しました",
   "comment.unsubscribed.body":
@@ -115,7 +119,14 @@ export const ja: UIDictionary = {
   "admin.send": "送信",
   "admin.sending": "送信中…",
   "admin.sendResult":
-    "送信 {{sent}} 件、失敗 {{failed}} 件、保留 {{skipped}} 件。",
+    "送信 {{sent}} 件、失敗 {{failed}} 件、保留 {{skipped}} 件、不明 {{uncertain}} 件。残り {{queued}} 件。",
+  "admin.sendContinue": "配信を続ける",
+  "admin.sendComplete": "配信が完了しました。",
+  "admin.sendUncertain": "結果が不明な配信は重複防止のため再送していません。",
+  "admin.campaignStorageUnavailable":
+    "このタブで配信を保存・復元できません。送信前にセッションストレージを有効にしてください。",
+  "admin.mailNotConfigured":
+    "メール送信は無効か未設定です。今回は送信せず、既存の配信は保持しています。",
   "admin.subscriberStatus.pending": "確認待ち",
   "admin.subscriberStatus.active": "有効",
   "admin.subscriberStatus.unsubscribed": "配信停止",

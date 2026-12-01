@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
-import { formatDate, type UIKey } from "@tsukue/config";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { DEFAULT_ROUTE_CONFIG, formatDate, type UIKey } from "@tsukue/config";
+import { SendNewsletterInputSchema } from "@tsukue/schemas";
 import type {
   AdminSubscriber,
   NewsletterSendResult,
@@ -7,6 +8,8 @@ import type {
   SubscriberStatus,
 } from "@tsukue/types";
 import { useI18n } from "../../hooks/useI18n";
+
+const CAMPAIGN_STORAGE_KEY = "tsukue:newsletter-campaign";
 
 const STATUSES = [
   "pending",
@@ -41,7 +44,7 @@ interface NewsletterPanelProps {
 }
 
 export default function NewsletterPanel({
-  lang = "en",
+  lang = DEFAULT_ROUTE_CONFIG.defaultLang,
   adminToken = "",
 }: NewsletterPanelProps) {
   const { t, tFormat } = useI18n(lang);
@@ -54,9 +57,30 @@ export default function NewsletterPanel({
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [sending, setSending] = useState(false);
+  const [campaignId, setCampaignId] = useState<string | null>(null);
   const [sendResult, setSendResult] = useState<NewsletterSendResult | null>(
     null,
   );
+  const sendAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = sessionStorage.getItem(CAMPAIGN_STORAGE_KEY);
+      if (saved) {
+        const parsed = SendNewsletterInputSchema.safeParse(JSON.parse(saved));
+        if (parsed.success) {
+          setCampaignId(parsed.data.campaignId);
+          setSubject(parsed.data.subject);
+          setBody(parsed.data.body);
+        } else {
+          setError(t("admin.campaignStorageUnavailable"));
+        }
+      }
+    } catch {
+      setError(t("admin.campaignStorageUnavailable"));
+    }
+    return () => sendAbortRef.current?.abort();
+  }, [t]);
 
   const headers = useCallback(
     (): HeadersInit =>
@@ -106,33 +130,78 @@ export default function NewsletterPanel({
 
   async function sendNewsletter() {
     if (subject.trim() === "" || body.trim() === "" || sending) return;
+    const id = campaignId ?? crypto.randomUUID();
+    const request = { campaignId: id, subject, body };
+    try {
+      // Persist before the first request: a lost response or reload must not
+      // turn a continuation into a new campaign and email everyone twice.
+      sessionStorage.setItem(CAMPAIGN_STORAGE_KEY, JSON.stringify(request));
+    } catch {
+      setError(t("admin.campaignStorageUnavailable"));
+      return;
+    }
+    const controller = new AbortController();
+    sendAbortRef.current = controller;
+    setCampaignId(id);
     setSending(true);
     setError("");
-    setSendResult(null);
+    if (!campaignId) setSendResult(null);
     try {
-      const response = await fetch("/api/admin/newsletter/send", {
-        method: "POST",
-        headers: { ...headers(), "content-type": "application/json" },
-        body: JSON.stringify({ subject, body }),
-      });
-      if (response.status === 401) {
-        setError(t("admin.unauthorised"));
-        return;
+      let progress: NewsletterSendResult | null = null;
+      do {
+        const response = await fetch("/api/admin/newsletter/send", {
+          method: "POST",
+          headers: { ...headers(), "content-type": "application/json" },
+          body: JSON.stringify(request),
+          signal: controller.signal,
+        });
+        if (response.status === 401) {
+          setError(t("admin.unauthorised"));
+          return;
+        }
+        const payload = (await response.json()) as SendResponse;
+        if (!response.ok || !payload.ok) {
+          if (
+            !payload.ok &&
+            (payload.error.code === "NOT_CONFIGURED" ||
+              payload.error.code === "CAMPAIGN_PAUSED")
+          ) {
+            if (payload.error.code === "NOT_CONFIGURED") {
+              try {
+                sessionStorage.removeItem(CAMPAIGN_STORAGE_KEY);
+              } catch {
+                setError(t("admin.campaignStorageUnavailable"));
+                return;
+              }
+              setCampaignId(null);
+            }
+            setError(t("admin.mailNotConfigured"));
+          } else {
+            setError(
+              tFormat("admin.requestFailed", { status: response.status }),
+            );
+          }
+          return;
+        }
+        progress = payload.data;
+        setSendResult(progress);
+        if (progress.busy && !progress.complete) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 800));
+        }
+      } while (!progress.complete && !controller.signal.aborted);
+      if (progress.complete) {
+        try {
+          sessionStorage.removeItem(CAMPAIGN_STORAGE_KEY);
+        } catch {
+          setError(t("admin.campaignStorageUnavailable"));
+          return;
+        }
+        setCampaignId(null);
       }
-      if (!response.ok) {
-        setError(tFormat("admin.requestFailed", { status: response.status }));
-        return;
-      }
-
-      const payload = (await response.json()) as SendResponse;
-      if (!payload.ok) {
-        setError(tFormat("admin.requestFailed", { status: response.status }));
-        return;
-      }
-      setSendResult(payload.data);
     } catch {
-      setError(t("admin.couldNotReach"));
+      if (!controller.signal.aborted) setError(t("admin.couldNotReach"));
     } finally {
+      if (sendAbortRef.current === controller) sendAbortRef.current = null;
       setSending(false);
     }
   }
@@ -214,7 +283,7 @@ export default function NewsletterPanel({
           id="newsletter-subject"
           type="text"
           maxLength={200}
-          className="w-full font-sans text-[0.92rem] text-ink bg-white border border-line rounded-[2px] p-2 [color-scheme:light] focus-visible:outline-offset-2"
+          disabled={sending || campaignId !== null}
           value={subject}
           onChange={(event) => setSubject(event.target.value)}
         />
@@ -225,7 +294,7 @@ export default function NewsletterPanel({
           id="newsletter-body"
           rows={8}
           maxLength={20000}
-          className="w-full font-sans text-[0.92rem] text-ink bg-white border border-line rounded-[2px] p-2 resize-y [color-scheme:light] focus-visible:outline-offset-2"
+          disabled={sending || campaignId !== null}
           value={body}
           onChange={(event) => setBody(event.target.value)}
         />
@@ -234,16 +303,37 @@ export default function NewsletterPanel({
           className="font-sans text-[0.85rem] text-paper-ivory bg-accent border border-accent rounded-[2px] px-[0.7rem] py-[0.3rem] cursor-pointer self-start focus-visible:outline-offset-2 disabled:opacity-[0.45] disabled:cursor-not-allowed"
           disabled={sending || subject.trim() === "" || body.trim() === ""}
         >
-          {sending ? t("admin.sending") : t("admin.send")}
+          {sending
+            ? t("admin.sending")
+            : campaignId
+              ? t("admin.sendContinue")
+              : t("admin.send")}
         </button>
         {sendResult ? (
-          <p className="mt-1 mx-0 mb-0 text-[0.85rem] text-muted" role="status">
-            {tFormat("admin.sendResult", {
-              sent: sendResult.sent,
-              failed: sendResult.failed,
-              skipped: sendResult.skipped,
-            })}
-          </p>
+          <>
+            <p
+              className="mt-1 mx-0 mb-0 text-[0.85rem] text-muted"
+              role="status"
+            >
+              {tFormat("admin.sendResult", {
+                sent: sendResult.sent,
+                failed: sendResult.failed,
+                skipped: sendResult.skipped,
+                uncertain: sendResult.uncertain,
+                queued: sendResult.queued,
+              })}
+            </p>
+            {sendResult.complete ? (
+              <p className="mt-1 mx-0 mb-0 text-[0.85rem] text-muted">
+                {t("admin.sendComplete")}
+              </p>
+            ) : null}
+            {sendResult.uncertain > 0 ? (
+              <p className="mt-1 mx-0 mb-0 text-[0.85rem] text-muted">
+                {t("admin.sendUncertain")}
+              </p>
+            ) : null}
+          </>
         ) : null}
       </form>
     </section>

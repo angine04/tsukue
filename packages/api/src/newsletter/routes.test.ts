@@ -59,6 +59,43 @@ function fakeDb(
               return null;
             },
             async all() {
+              if (sql.includes("INSERT INTO newsletter_subscribers")) {
+                const existing = rows.byEmailHash as
+                  | { status?: string; created_at?: string }
+                  | undefined;
+                const cooldownPassed =
+                  existing?.status === "pending" &&
+                  Date.now() - Date.parse(existing.created_at ?? "") >=
+                    15 * 60_000;
+                const mayAdmit =
+                  !existing ||
+                  ["unsubscribed", "bounced", "complained"].includes(
+                    existing.status ?? "",
+                  ) ||
+                  cooldownPassed;
+                if (mayAdmit) writes.push({ sql, values });
+                return {
+                  results: mayAdmit ? [{ id: "subscriber-1" }] : [],
+                  success: true,
+                };
+              }
+              if (
+                sql.includes("UPDATE newsletter_subscribers") &&
+                sql.includes("RETURNING id")
+              ) {
+                const existing = rows.byConfirmToken as
+                  | { id?: string; status?: string; confirm_token?: string }
+                  | undefined;
+                const updated =
+                  existing?.status === "pending" &&
+                  existing.id === values[1] &&
+                  existing.confirm_token === values[2];
+                if (updated) writes.push({ sql, values });
+                return {
+                  results: updated ? [{ id: existing?.id }] : [],
+                  success: true,
+                };
+              }
               return { results: [], success: true };
             },
             async run() {
@@ -262,9 +299,8 @@ describe("POST /newsletter/subscribe", () => {
   });
 });
 
-describe("GET /newsletter/confirm", () => {
-  it("activates a pending subscriber and sends the reader to the receipt", async () => {
-    stubFetch();
+describe("newsletter confirmation", () => {
+  it("GET renders a no-JavaScript confirmation form without activating", async () => {
     const { db, writes } = fakeDb({ byConfirmToken: row() });
 
     const response = await createNewsletterApp().request(
@@ -272,84 +308,85 @@ describe("GET /newsletter/confirm", () => {
       undefined,
       env(db),
     );
+    const html = await response.text();
 
-    expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toBe("/newsletter/confirmed");
-    expect(
-      writes.filter((write) => write.sql.includes("newsletter_subscribers")),
-    ).toHaveLength(1);
-    expect(writes[0].sql).toContain("status = 'active'");
-  });
-
-  it("sends an unrecognised token to the invalid page", async () => {
-    stubFetch();
-    const { db, writes } = fakeDb();
-
-    const response = await createNewsletterApp().request(
-      "/newsletter/confirm?token=nope",
-      undefined,
-      env(db),
-    );
-
-    expect(response.headers.get("location")).toBe("/newsletter/invalid");
+    expect(response.status).toBe(200);
+    expect(html).toContain('method="post" action="/api/newsletter/confirm"');
+    expect(html).toContain('name="token" value="confirm-token"');
     expect(writes).toEqual([]);
   });
 
-  it("redirects missing and over-long tokens without a lookup", async () => {
-    stubFetch();
-    const { db, writes } = fakeDb();
+  it("escapes an unusual stored token before rendering the hidden field", async () => {
+    const token = '"><script>alert(1)</script>';
+    const { db } = fakeDb({ byConfirmToken: row({ confirm_token: token }) });
+    const response = await createNewsletterApp().request(
+      `/newsletter/confirm?token=${encodeURIComponent(token)}`,
+      undefined,
+      env(db),
+    );
+    const html = await response.text();
 
-    const missing = await createNewsletterApp().request(
+    expect(html).not.toContain("<script>");
+    expect(html).toContain("&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;");
+  });
+  it("POST confirms only the still-pending row with the same token", async () => {
+    const { db, writes } = fakeDb({ byConfirmToken: row() });
+
+    const response = await createNewsletterApp().request(
       "/newsletter/confirm",
-      undefined,
-      env(db),
-    );
-    const overLong = await createNewsletterApp().request(
-      `/newsletter/confirm?token=${"x".repeat(129)}`,
-      undefined,
-      env(db),
-    );
-
-    expect(missing.headers.get("location")).toBe("/newsletter/invalid");
-    expect(overLong.headers.get("location")).toBe("/newsletter/invalid");
-    expect(writes).toEqual([]);
-  });
-
-  it("treats a second click as success, not as a spent link", async () => {
-    stubFetch();
-    const { db, writes } = fakeDb({
-      byConfirmToken: row({
-        status: "active",
-        confirmed_at: "2026-09-01T00:00:00.000Z",
-      }),
-    });
-
-    const response = await createNewsletterApp().request(
-      "/newsletter/confirm?token=confirm-token",
-      undefined,
+      {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ token: "confirm-token" }).toString(),
+      },
       env(db),
     );
 
+    expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe("/newsletter/confirmed");
-    // Confirming twice would rewrite the date the reader actually confirmed.
-    expect(writes).toEqual([]);
+    expect(writes).toHaveLength(1);
+    expect(writes[0].sql).toContain("status = 'pending'");
+    expect(writes[0].sql).toContain("confirm_token = ?");
+    expect(writes[0].values[2]).toBe("confirm-token");
   });
 
-  it("does not put back somebody who has since unsubscribed", async () => {
-    stubFetch();
+  it("does not activate a row concurrently unsubscribed before POST", async () => {
     const { db, writes } = fakeDb({
       byConfirmToken: row({ status: "unsubscribed" }),
     });
 
     const response = await createNewsletterApp().request(
-      "/newsletter/confirm?token=confirm-token",
+      "/newsletter/confirm",
+      {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ token: "confirm-token" }).toString(),
+      },
+      env(db),
+    );
+
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe("/newsletter/invalid");
+    expect(writes).toEqual([]);
+  });
+
+  it("rejects unknown and missing confirmation tokens", async () => {
+    const { db, writes } = fakeDb();
+    const app = createNewsletterApp();
+
+    const unknown = await app.request(
+      "/newsletter/confirm?token=nope",
+      undefined,
+      env(db),
+    );
+    const missing = await app.request(
+      "/newsletter/confirm",
       undefined,
       env(db),
     );
 
-    // A confirmation link that outlives its purpose is a link that can undo a
-    // reader's decision, so an old one must not be able to reactivate anybody.
-    expect(response.headers.get("location")).toBe("/newsletter/invalid");
+    expect(unknown.headers.get("location")).toBe("/newsletter/invalid");
+    expect(missing.headers.get("location")).toBe("/newsletter/invalid");
     expect(writes).toEqual([]);
   });
 });

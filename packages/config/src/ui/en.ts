@@ -60,6 +60,10 @@ export const en: UIDictionary = {
   "newsletter.invalid.title": "That link is not valid",
   "newsletter.invalid.body":
     "It is not a link this site issued, or it has been replaced since.",
+  "newsletter.confirm.title": "Confirm your subscription",
+  "newsletter.confirm.body":
+    "Press the button below to confirm this email address.",
+  "newsletter.confirm.action": "Confirm subscription",
 
   "comment.unsubscribed.title": "Notifications stopped",
   "comment.unsubscribed.body":
@@ -112,7 +116,16 @@ export const en: UIDictionary = {
   "admin.bodyHtml": "Body (HTML)",
   "admin.send": "Send",
   "admin.sending": "Sending…",
-  "admin.sendResult": "Sent {{sent}}, failed {{failed}}, skipped {{skipped}}.",
+  "admin.sendResult":
+    "Sent {{sent}}, failed {{failed}}, skipped {{skipped}}, uncertain {{uncertain}}. {{queued}} remain.",
+  "admin.sendContinue": "Continue campaign",
+  "admin.sendComplete": "Campaign finished.",
+  "admin.sendUncertain":
+    "Some deliveries have an unknown outcome and were not retried.",
+  "admin.campaignStorageUnavailable":
+    "Cannot save or restore this campaign in this tab. Enable session storage before sending.",
+  "admin.mailNotConfigured":
+    "Email sending is disabled or not configured. This request sent no email; any existing campaign is preserved.",
   "admin.subscriberStatus.pending": "Pending",
   "admin.subscriberStatus.active": "Active",
   "admin.subscriberStatus.unsubscribed": "Unsubscribed",

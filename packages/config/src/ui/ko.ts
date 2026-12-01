@@ -61,6 +61,10 @@ export const ko: UIDictionary = {
   "newsletter.invalid.title": "유효하지 않은 링크",
   "newsletter.invalid.body":
     "이 사이트가 보낸 링크가 아니거나, 더 이상 쓸 수 없습니다.",
+  "newsletter.confirm.title": "구독 확인",
+  "newsletter.confirm.body":
+    "아래 버튼을 눌러 이 이메일 주소의 구독을 확인해 주세요.",
+  "newsletter.confirm.action": "구독 확인",
 
   "comment.unsubscribed.title": "알림이 중지되었습니다",
   "comment.unsubscribed.body":
@@ -114,7 +118,15 @@ export const ko: UIDictionary = {
   "admin.send": "보내기",
   "admin.sending": "보내는 중…",
   "admin.sendResult":
-    "{{sent}}건 발송, {{failed}}건 실패, {{skipped}}건 건너뜀.",
+    "{{sent}}건 발송, {{failed}}건 실패, {{skipped}}건 건너뜀, 결과 불명 {{uncertain}}건. 남은 항목 {{queued}}건.",
+  "admin.sendContinue": "캠페인 계속",
+  "admin.sendComplete": "캠페인이 완료되었습니다.",
+  "admin.sendUncertain":
+    "결과가 불명확한 메일은 중복 발송 방지를 위해 재시도하지 않았습니다.",
+  "admin.campaignStorageUnavailable":
+    "이 탭에서 캠페인을 저장하거나 복원할 수 없습니다. 발송 전에 세션 저장소를 허용해 주세요.",
+  "admin.mailNotConfigured":
+    "메일 발송이 비활성화되었거나 설정되지 않았습니다. 이번 요청은 발송하지 않았으며 기존 캠페인은 유지됩니다.",
   "admin.subscriberStatus.pending": "확인 대기",
   "admin.subscriberStatus.active": "활성",
   "admin.subscriberStatus.unsubscribed": "해지됨",

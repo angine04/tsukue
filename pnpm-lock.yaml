@@ -87,6 +87,9 @@ importers:
       '@tsukue/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@tsukue/schemas':
+        specifier: workspace:*
+        version: link:../../packages/schemas
       '@tsukue/types':
         specifier: workspace:*
         version: link:../../packages/types

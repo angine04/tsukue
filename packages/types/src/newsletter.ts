@@ -37,10 +37,14 @@ export interface AdminSubscriber {
 /** How many subscribers sit in each status. */
 export type SubscriberCounts = Record<string, number>;
 
-/** What one newsletter send did. */
+/** Persisted campaign progress returned after one bounded runner invocation. */
 export interface NewsletterSendResult {
+  campaignId: string;
   sent: number;
   failed: number;
-  /** Active subscribers past the per-send cap, left for the next send. */
   skipped: number;
+  uncertain: number;
+  queued: number;
+  complete: boolean;
+  busy: boolean;
 }

@@ -18,6 +18,7 @@ import DeskHeader from "./DeskHeader";
 import DeskRail, { type DeskRailGeometryListener } from "./DeskRail";
 import Sheet from "./Sheet";
 import type { RailEdgeSpring } from "./useRailRebound";
+import useDeskDistanceRecord from "./useDeskDistanceRecord";
 import {
   createDeskLightingGeometry,
   type DeskLightingGeometryBinding,
@@ -201,6 +202,8 @@ export default function DeskApp({
   const lightingRef = useRef<DeskLightingController | null>(null);
   const dialogOpenRef = useRef(false);
   const layoutAnimatingRef = useRef(false);
+  const { record: distanceRecord, observe: observeDistance } =
+    useDeskDistanceRecord();
 
   const syncLightingPause = useCallback(() => {
     lightingRef.current?.setPaused(
@@ -222,9 +225,13 @@ export default function DeskApp({
   const onRailGeometry = useCallback<DeskRailGeometryListener>(
     (rail, centres, nearest, layoutChanged) => {
       latestGeometryRef.current = [rail, centres, nearest, layoutChanged];
-      geometryRef.current?.update(rail, centres, nearest, layoutChanged);
+      const binding = geometryRef.current;
+      if (!binding) return;
+      binding.update(rail, centres, nearest, layoutChanged);
+      if (!layoutChanged)
+        observeDistance(binding.geometry, rail, dialogOpenRef.current);
     },
-    [],
+    [observeDistance],
   );
 
   useEffect(() => {
@@ -518,6 +525,7 @@ export default function DeskApp({
           entrance={!initialSheet}
           edgeSpring={edgeSpring}
           placementResetKey={placementResetKey}
+          distanceRecord={distanceRecord}
           onPlacementsChange={setHasPlacements}
           expandedLayoutId={
             mode.type === "article" ? cardLayoutId(mode) : undefined

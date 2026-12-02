@@ -14,6 +14,7 @@ export const ko: UIDictionary = {
   "desk.scrollRight": "오른쪽으로 스크롤",
   "desk.clickToRead": "카드를 클릭하여 읽기",
   "desk.focusedCard": "현재 카드",
+  "desk.distanceRecord": "책상 너머로 · 최고 기록 {{distance}} px",
   "lightingLab.eyebrow": "책상 조명 연구 · 01",
   "lightingLab.title": "하나의 책상, 네 가지 빛",
   "lightingLab.intro":

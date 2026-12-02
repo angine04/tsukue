@@ -72,6 +72,7 @@ interface DeskRailProps {
   /** Layout id of the open sheet, so its card can step out of the document. */
   expandedLayoutId?: string;
   placementResetKey?: number;
+  distanceRecord?: number;
   onPlacementsChange?: (dirty: boolean) => void;
   onGeometry?: DeskRailGeometryListener;
   onLayoutAnimationStart?: () => void;
@@ -89,12 +90,17 @@ function DeskRail({
   edgeSpring,
   expandedLayoutId,
   placementResetKey = 0,
+  distanceRecord = 0,
   onPlacementsChange,
   onGeometry,
   onLayoutAnimationStart,
   onLayoutAnimationComplete,
 }: DeskRailProps) {
-  const { t } = useI18n(lang);
+  const { t, tFormat } = useI18n(lang);
+  const distanceLabel = useMemo(
+    () => distanceRecord.toLocaleString(lang),
+    [distanceRecord, lang],
+  );
   const railRef = useRef<HTMLUListElement>(null);
   const navFrameRef = useRef(0);
   const transitioningCardsRef = useRef(new Set<HTMLElement>());
@@ -939,6 +945,15 @@ function DeskRail({
         </div>
 
         <p className="desk-hint">{t("desk.clickToRead")}</p>
+        {distanceRecord > 0 && entrancePhase === "complete" && (
+          <p
+            role="status"
+            data-desk-distance-record={distanceRecord}
+            className="m-0 px-6 text-center font-sans text-sm text-desk-ink tabular-nums"
+          >
+            {tFormat("desk.distanceRecord", { distance: distanceLabel })}
+          </p>
+        )}
       </div>
     </div>
   );

@@ -6,6 +6,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  type RefObject,
 } from "react";
 import { useI18n } from "../../hooks/useI18n";
 import { cardLayoutId, type DeskItem } from "../../lib/cards";
@@ -72,7 +73,7 @@ interface DeskRailProps {
   /** Layout id of the open sheet, so its card can step out of the document. */
   expandedLayoutId?: string;
   placementResetKey?: number;
-  distanceRecord?: number;
+  distanceFeedbackRef?: RefObject<HTMLParagraphElement | null>;
   onPlacementsChange?: (dirty: boolean) => void;
   onGeometry?: DeskRailGeometryListener;
   onLayoutAnimationStart?: () => void;
@@ -90,17 +91,13 @@ function DeskRail({
   edgeSpring,
   expandedLayoutId,
   placementResetKey = 0,
-  distanceRecord = 0,
+  distanceFeedbackRef,
   onPlacementsChange,
   onGeometry,
   onLayoutAnimationStart,
   onLayoutAnimationComplete,
 }: DeskRailProps) {
-  const { t, tFormat } = useI18n(lang);
-  const distanceLabel = useMemo(
-    () => distanceRecord.toLocaleString(lang),
-    [distanceRecord, lang],
-  );
+  const { t } = useI18n(lang);
   const railRef = useRef<HTMLUListElement>(null);
   const navFrameRef = useRef(0);
   const transitioningCardsRef = useRef(new Set<HTMLElement>());
@@ -945,15 +942,13 @@ function DeskRail({
         </div>
 
         <p className="desk-hint">{t("desk.clickToRead")}</p>
-        {distanceRecord > 0 && entrancePhase === "complete" && (
-          <p
-            role="status"
-            data-desk-distance-record={distanceRecord}
-            className="m-0 px-6 text-center font-sans text-sm text-desk-ink tabular-nums"
-          >
-            {tFormat("desk.distanceRecord", { distance: distanceLabel })}
-          </p>
-        )}
+        <p
+          ref={distanceFeedbackRef}
+          hidden
+          role="status"
+          data-desk-distance-record=""
+          className="m-0 px-6 text-center font-sans text-sm text-desk-ink tabular-nums"
+        />
       </div>
     </div>
   );

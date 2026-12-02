@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useI18n } from "../../hooks/useI18n";
 import {
   DESK_DISTANCE_RECORD_KEY,
   offDeskDistance,
@@ -6,10 +7,30 @@ import {
 } from "../../lib/desk-distance";
 import type { DeskLightGeometry } from "./lighting/geometry";
 
-export default function useDeskDistanceRecord() {
-  const [record, setRecord] = useState(0);
+export default function useDeskDistanceRecord(lang: string) {
+  const { tFormat } = useI18n(lang);
+  const formatter = useMemo(() => new Intl.NumberFormat(lang), [lang]);
+  const feedbackRef = useRef<HTMLParagraphElement>(null);
   const best = useRef(0);
   const peak = useRef(0);
+  const active = useRef(false);
+  const hideTimer = useRef(0);
+  const displayed = useRef(0);
+
+  const paint = useCallback(
+    (distance: number) => {
+      const feedback = feedbackRef.current;
+      if (!feedback) return;
+      if (feedback.hidden) feedback.hidden = false;
+      if (displayed.current === distance) return;
+      displayed.current = distance;
+      feedback.dataset.deskDistanceRecord = String(distance);
+      feedback.textContent = tFormat("desk.distanceRecord", {
+        distance: formatter.format(distance),
+      });
+    },
+    [formatter, tFormat],
+  );
 
   const save = useCallback(() => {
     let next = peak.current;
@@ -27,7 +48,6 @@ export default function useDeskDistanceRecord() {
       // Private/storage-blocked sessions keep a usable in-memory record.
     }
     best.current = next;
-    setRecord(next);
   }, []);
 
   useEffect(() => {
@@ -35,7 +55,6 @@ export default function useDeskDistanceRecord() {
       best.current = parseDeskDistanceRecord(
         window.localStorage.getItem(DESK_DISTANCE_RECORD_KEY),
       );
-      setRecord(best.current);
     } catch {
       // Storage is optional; never disable the desk when it is unavailable.
     }
@@ -45,6 +64,7 @@ export default function useDeskDistanceRecord() {
     window.addEventListener("pagehide", save);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
+      clearTimeout(hideTimer.current);
       window.removeEventListener("pagehide", save);
       document.removeEventListener("visibilitychange", onVisibility);
     };
@@ -56,6 +76,13 @@ export default function useDeskDistanceRecord() {
         Number.parseFloat(rail.style.getPropertyValue("--rail-edge-x")) || 0;
       if (edge === 0) {
         save();
+        if (active.current) {
+          active.current = false;
+          paint(best.current);
+          hideTimer.current = window.setTimeout(() => {
+            if (feedbackRef.current) feedbackRef.current.hidden = true;
+          }, 3000);
+        }
         return;
       }
       if (
@@ -64,12 +91,18 @@ export default function useDeskDistanceRecord() {
         rail.parentElement?.dataset.deskEntry !== "complete"
       )
         return;
-      // The lighting pass already sampled actual transforms, including rotation.
-      // Keep the peak in a ref; render and write storage only after the return.
-      peak.current = Math.max(peak.current, offDeskDistance(geometry));
+      const distance = offDeskDistance(geometry);
+      if (distance === 0) return;
+      if (!active.current) {
+        clearTimeout(hideTimer.current);
+        active.current = true;
+      }
+      // Update only the tiny readout, not React or storage, during the throw.
+      peak.current = Math.max(peak.current, distance);
+      paint(Math.max(best.current, peak.current));
     },
-    [save],
+    [paint, save],
   );
 
-  return { record, observe };
+  return { feedbackRef, observe };
 }

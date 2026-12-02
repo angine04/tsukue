@@ -202,8 +202,8 @@ export default function DeskApp({
   const lightingRef = useRef<DeskLightingController | null>(null);
   const dialogOpenRef = useRef(false);
   const layoutAnimatingRef = useRef(false);
-  const { record: distanceRecord, observe: observeDistance } =
-    useDeskDistanceRecord();
+  const { feedbackRef: distanceFeedbackRef, observe: observeDistance } =
+    useDeskDistanceRecord(lang);
 
   const syncLightingPause = useCallback(() => {
     lightingRef.current?.setPaused(
@@ -525,7 +525,7 @@ export default function DeskApp({
           entrance={!initialSheet}
           edgeSpring={edgeSpring}
           placementResetKey={placementResetKey}
-          distanceRecord={distanceRecord}
+          distanceFeedbackRef={distanceFeedbackRef}
           onPlacementsChange={setHasPlacements}
           expandedLayoutId={
             mode.type === "article" ? cardLayoutId(mode) : undefined

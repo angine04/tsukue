@@ -27,16 +27,17 @@ test("only a fully off-screen throw unlocks a record, which survives reload and 
   page,
 }) => {
   await settle(page);
-  await expect(page.locator(recordSelector)).toHaveCount(0);
+  await expect(page.locator(recordSelector)).toBeHidden();
   await page.mouse.wheel(-120, 0);
   await returnToDesk(page);
   expect(
     await page.evaluate((key) => localStorage.getItem(key), RECORD_KEY),
   ).toBeNull();
-  await expect(page.locator(recordSelector)).toHaveCount(0);
+  await expect(page.locator(recordSelector)).toBeHidden();
 
   await page.mouse.wheel(-1800, 0);
   await expect(page.locator(recordSelector)).toBeVisible();
+  await returnToDesk(page);
   const best = Number(
     await page
       .locator(recordSelector)
@@ -52,12 +53,13 @@ test("only a fully off-screen throw unlocks a record, which survives reload and 
 
   await page.reload();
   await page.locator('.desk-rail-wrap[data-desk-entry="complete"]').waitFor();
-  await expect(page.locator(recordSelector)).toHaveAttribute(
-    "data-desk-distance-record",
-    String(best),
-  );
+  await expect(page.locator(recordSelector)).toBeHidden();
+  expect(
+    await page.evaluate((key) => localStorage.getItem(key), RECORD_KEY),
+  ).toBe(String(best));
   await page.mouse.move(640, 400);
   await page.mouse.wheel(-1000, 0);
+  await expect(page.locator(recordSelector)).toBeVisible();
   await returnToDesk(page);
   await expect(page.locator(recordSelector)).toHaveAttribute(
     "data-desk-distance-record",
@@ -81,6 +83,7 @@ test("denied storage keeps an in-memory record without breaking article reading"
   await settle(page);
   await page.mouse.wheel(-1800, 0);
   await expect(page.locator(recordSelector)).toBeVisible();
+  await returnToDesk(page);
   const best = await page
     .locator(recordSelector)
     .getAttribute("data-desk-distance-record");
@@ -92,4 +95,46 @@ test("denied storage keeps an in-memory record without breaking article reading"
     "data-desk-distance-record",
     best!,
   );
+});
+
+test("feedback appears in flight, expires after return, and a new throw cancels the old dismissal", async ({
+  page,
+}) => {
+  const start = new Date("2026-01-01T00:00:00Z");
+  await page.clock.install({ time: start });
+  await page.clock.pauseAt(new Date(start.getTime() + 100));
+  await page.goto("/", { waitUntil: "commit" });
+  await page.waitForSelector("astro-island[ssr]", { state: "detached" });
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  await page.clock.runFor(1200);
+  await expect(page.locator(recordSelector)).toBeHidden();
+  await page.mouse.move(640, 400);
+  await page.mouse.wheel(-1800, 0);
+  await page.clock.runFor(16);
+  await expect(page.locator(recordSelector)).toBeVisible();
+  const rail = page.locator(".desk-rail");
+  expect(
+    await rail.evaluate((element) =>
+      Number.parseFloat(element.style.getPropertyValue("--rail-edge-x")),
+    ),
+  ).toBeGreaterThan(0);
+  await page.clock.runFor(3200);
+  await returnToDesk(page);
+  await expect(page.locator(recordSelector)).toBeVisible();
+
+  await page.mouse.wheel(-1800, 0);
+  await page.clock.runFor(1600);
+  await expect(page.locator(recordSelector)).toBeVisible();
+  await page.clock.runFor(2400);
+  await returnToDesk(page);
+  await expect(page.locator(recordSelector)).toBeVisible();
+  const best = await page.evaluate(
+    (key) => localStorage.getItem(key),
+    RECORD_KEY,
+  );
+  await page.clock.runFor(2000);
+  await expect(page.locator(recordSelector)).toBeHidden();
+  expect(
+    await page.evaluate((key) => localStorage.getItem(key), RECORD_KEY),
+  ).toBe(best);
 });

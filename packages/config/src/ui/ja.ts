@@ -14,7 +14,8 @@ export const ja: UIDictionary = {
   "desk.scrollRight": "右にスクロール",
   "desk.clickToRead": "カードをクリックして読む",
   "desk.focusedCard": "現在のカード",
-  "desk.distanceRecord": "机の向こうへ · 最長記録 {{distance}} px",
+  "desk.distanceRecord":
+    "机の向こうへ · 今回の最長 {{current}} px · 自己ベスト {{best}} px",
   "lightingLab.eyebrow": "デスクの光の研究 · 01",
   "lightingLab.title": "ひとつの机、四つの光",
   "lightingLab.intro": "同じ机、同じ記事を、四種類の光のもとで見比べます。",

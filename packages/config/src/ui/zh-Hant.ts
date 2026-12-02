@@ -14,7 +14,8 @@ export const zhHant: UIDictionary = {
   "desk.scrollRight": "向右捲動",
   "desk.clickToRead": "點擊卡片閱讀",
   "desk.focusedCard": "當前卡片",
-  "desk.distanceRecord": "飛出桌面 · 最遠 {{distance}} px",
+  "desk.distanceRecord":
+    "飛出桌面 · 本次最遠 {{current}} px · 歷史最佳 {{best}} px",
   "lightingLab.eyebrow": "書桌光線研究 · 01",
   "lightingLab.title": "一張書桌，四種光",
   "lightingLab.intro": "同一張書桌、同一批文章，在四種光線下呈現。",

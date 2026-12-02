@@ -15,18 +15,22 @@ export default function useDeskDistanceRecord(lang: string) {
   const peak = useRef(0);
   const active = useRef(false);
   const hideTimer = useRef(0);
-  const displayed = useRef(0);
+  const displayed = useRef({ current: -1, best: -1 });
 
   const paint = useCallback(
-    (distance: number) => {
+    (distance: number, record: number) => {
       const feedback = feedbackRef.current;
       if (!feedback) return;
       if (feedback.hidden) feedback.hidden = false;
-      if (displayed.current === distance) return;
-      displayed.current = distance;
-      feedback.dataset.deskDistanceRecord = String(distance);
+      const previous = displayed.current;
+      if (previous.current === distance && previous.best === record) return;
+      previous.current = distance;
+      previous.best = record;
+      feedback.dataset.deskDistanceCurrent = String(distance);
+      feedback.dataset.deskDistanceRecord = String(record);
       feedback.textContent = tFormat("desk.distanceRecord", {
-        distance: formatter.format(distance),
+        current: formatter.format(distance),
+        best: formatter.format(record),
       });
     },
     [formatter, tFormat],
@@ -34,7 +38,6 @@ export default function useDeskDistanceRecord(lang: string) {
 
   const save = useCallback(() => {
     let next = peak.current;
-    peak.current = 0;
     if (next <= best.current) return;
     try {
       const storage = window.localStorage;
@@ -75,10 +78,12 @@ export default function useDeskDistanceRecord(lang: string) {
       const edge =
         Number.parseFloat(rail.style.getPropertyValue("--rail-edge-x")) || 0;
       if (edge === 0) {
+        const throwPeak = peak.current;
         save();
+        peak.current = 0;
         if (active.current) {
           active.current = false;
-          paint(best.current);
+          paint(throwPeak, best.current);
           hideTimer.current = window.setTimeout(() => {
             if (feedbackRef.current) feedbackRef.current.hidden = true;
           }, 3000);
@@ -92,14 +97,14 @@ export default function useDeskDistanceRecord(lang: string) {
       )
         return;
       const distance = offDeskDistance(geometry);
-      if (distance === 0) return;
+      if (distance === 0 && !active.current) return;
       if (!active.current) {
         clearTimeout(hideTimer.current);
         active.current = true;
       }
       // Update only the tiny readout, not React or storage, during the throw.
       peak.current = Math.max(peak.current, distance);
-      paint(Math.max(best.current, peak.current));
+      paint(peak.current, Math.max(best.current, peak.current));
     },
     [paint, save],
   );

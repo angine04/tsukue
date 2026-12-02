@@ -138,3 +138,59 @@ test("feedback appears in flight, expires after return, and a new throw cancels 
     await page.evaluate((key) => localStorage.getItem(key), RECORD_KEY),
   ).toBe(best);
 });
+
+test("this throw's live record increases independently of an unbeaten best and never counts down", async ({
+  page,
+}) => {
+  await page.addInitScript(
+    (key) => localStorage.setItem(key, "5000"),
+    RECORD_KEY,
+  );
+  const start = new Date("2026-01-01T00:00:00Z");
+  await page.clock.install({ time: start });
+  await page.clock.pauseAt(new Date(start.getTime() + 100));
+  await page.goto("/", { waitUntil: "commit" });
+  await page.waitForSelector("astro-island[ssr]", { state: "detached" });
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  await page.clock.runFor(1200);
+  await page.mouse.move(640, 400);
+  const feedback = page.locator(recordSelector);
+  const current = async () =>
+    Number(await feedback.getAttribute("data-desk-distance-current"));
+  await page.mouse.wheel(-1800, 0);
+  await page.clock.runFor(16);
+  await expect(feedback).toBeVisible();
+  const first = await current();
+  expect(first).toBeGreaterThan(500);
+  expect(first).toBeLessThan(5000);
+  await expect(feedback).toHaveAttribute("data-desk-distance-record", "5000");
+  await expect(feedback).toContainText(first.toLocaleString("en"));
+  await expect(feedback).toContainText((5000).toLocaleString("en"));
+  const rail = page.locator(".desk-rail");
+  const offset = () =>
+    rail.evaluate((element) =>
+      Number.parseFloat(element.style.getPropertyValue("--rail-edge-x")),
+    );
+  const initialOffset = await offset();
+
+  await page.clock.runFor(80);
+  const returning = await current();
+  expect(await offset()).toBeLessThan(initialOffset);
+  expect(returning).toBe(first);
+  await page.mouse.wheel(-600, 0);
+  await page.clock.runFor(16);
+  const outward = await current();
+  expect(outward).toBeGreaterThan(returning);
+  await page.clock.runFor(2200);
+  await returnToDesk(page);
+  const result = await current();
+  expect(result).toBe(outward);
+  expect(result).toBeLessThan(5000);
+  await expect(feedback).toContainText(result.toLocaleString("en"));
+  await expect(feedback).toHaveAttribute("data-desk-distance-record", "5000");
+  expect(
+    await page.evaluate((key) => localStorage.getItem(key), RECORD_KEY),
+  ).toBe("5000");
+  await page.clock.runFor(4000);
+  await expect(feedback).toBeHidden();
+});

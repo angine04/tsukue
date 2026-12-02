@@ -14,7 +14,8 @@ export const en: UIDictionary = {
   "desk.scrollRight": "Scroll",
   "desk.clickToRead": "Click the card to read",
   "desk.focusedCard": "Focused card",
-  "desk.distanceRecord": "Off the desk · personal best: {{distance}} px",
+  "desk.distanceRecord":
+    "Off the desk · this throw: {{current}} px · best: {{best}} px",
   "lightingLab.eyebrow": "DESK STUDY · LIGHT 01",
   "lightingLab.title": "A room, four ways",
   "lightingLab.intro":

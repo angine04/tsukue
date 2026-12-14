@@ -136,7 +136,7 @@
   z-index: 2;
   flex: 1;
   min-height: 0;
-  /* Free overscroll moves the scrollport itself, not the document viewport. */
+  overflow: hidden;
   overflow: clip;
 }
 

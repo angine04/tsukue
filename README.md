@@ -303,7 +303,8 @@ never moves the lamp. This is a restrained lighting approximation, not a full
 global-illumination renderer.
 
 The rail retains wheel/trackpad input, arrow keys, focus dots and touch
-scrolling. Desktop wheel input follows its delta without snapping; touch keeps
+scrolling. Desktop wheel input follows its delta without snapping, normalizes
+line/page wheel units and leaves large off-screen gestures intact; touch keeps
 native snapping. Home landings start at the first card; direct article/About
 landings focus their own card. Perimeter props and decorative card/article
 illustrations remain removed.
@@ -329,6 +330,9 @@ no environment secrets.
 CSS provides the complete baseline. The internal `data-desk-renderer="shader"`
 attribute is set only after a successful draw; unavailable WebGL, initialization
 failure or context loss leaves the normal CSS paper and shadows visible.
+Every shader frame clears the transparent buffer before drawing, and the rail
+owns one moving compositor layer rather than promoting every card; this avoids
+stale shadow rasters in browsers with weaker transform compositing.
 Context restoration uses current rail geometry without resetting scroll or
 focus. GPU drawing pauses while a native article/About dialog is open and
 through its shared-layout return animation; closing resamples the remounted

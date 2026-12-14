@@ -316,6 +316,12 @@ export function mountDeskLighting(
     }
     const current = resources;
     gl.viewport(0, 0, canvas.width, canvas.height);
+    // Always clear the transparent framebuffer before drawing. Some browsers
+    // preserve discarded compositor tiles between frames, which leaves stale
+    // shadow silhouettes after a fast wheel or drag gesture.
+    gl.disable(gl.BLEND);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
     gl.useProgram(current.program);
     gl.uniform2f(current.uniforms.resolution, viewWidth, viewHeight);
     gl.uniform2fv(current.uniforms.lightPosition, light);

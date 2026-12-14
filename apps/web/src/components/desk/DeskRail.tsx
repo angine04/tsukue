@@ -627,10 +627,10 @@ function DeskRail({
     const onWheel = (event: WheelEvent) => {
       if (event.ctrlKey) return;
       const unit =
-        event.deltaMode === 1
+        event.deltaMode === WheelEvent.DOM_DELTA_LINE
           ? WHEEL_LINE_PX
-          : event.deltaMode === 2
-            ? rail.clientHeight
+          : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+            ? Math.max(rail.clientHeight, window.innerHeight)
             : 1;
       const dominant =
         Math.abs(event.deltaY) >= Math.abs(event.deltaX)

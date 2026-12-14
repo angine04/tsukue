@@ -25,7 +25,8 @@
   box-shadow: var(--shadow-card-rest);
   --card-rotation: 0deg;
   --rotation-damping: 1;
-  will-change: transform;
+  /* Let the rail's compositor layer carry scrolling; per-card layers can
+     leave stale shadow rasters in Safari and older Chromium builds. */
   transform: translate(
       calc(
         var(--card-overlap, 0px) * 2 * clamp(-1, calc(var(--rail-x, 0) * 3), 1)
@@ -46,9 +47,9 @@
     calc(var(--card-y, 0) * 1px + var(--card-hover-y, 0px));
 }
 
-/* Shader cards replace the CSS pool with the tighter native contact shadow. */
 .desk[data-desk-renderer="shader"] .desk-card {
   box-shadow: var(--shadow-card-contact);
+  overflow: hidden;
   overflow: clip;
 }
 
@@ -70,7 +71,6 @@
 .desk[data-desk-renderer="shader"] .desk-card::after {
   opacity: 1;
   transform: var(--desk-paper-light-transform, translate3d(0, 0, 0));
-  will-change: transform;
 }
 
 .desk-card > * {

@@ -7,6 +7,10 @@ import {
 } from "../../lib/desk-distance";
 import type { DeskLightGeometry } from "./lighting/geometry";
 
+// The rail can briefly clear the viewport without revealing the easter egg.
+// This is a qualification margin, never subtracted from the displayed peak.
+const SCORE_CLEARANCE_PX = 480;
+
 export default function useDeskDistanceRecord(lang: string) {
   const { tFormat } = useI18n(lang);
   const formatter = useMemo(() => new Intl.NumberFormat(lang), [lang]);
@@ -159,12 +163,13 @@ export default function useDeskDistanceRecord(lang: string) {
           feedbackRef.current!.dataset.returning = "";
         return;
       }
-      if (newGesture.current) {
+      if (newGesture.current && distance >= SCORE_CLEARANCE_PX) {
         active.current = true;
         newGesture.current = false;
         delete feedbackRef.current!.dataset.returning;
         hit();
       }
+      if (!active.current) return;
       // Update only the score text, not React or storage, during the throw.
       peak.current = Math.max(peak.current, distance);
       paint(peak.current, Math.max(best.current, peak.current));

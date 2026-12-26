@@ -20,21 +20,20 @@ interface ReboundOptions {
 // Only recent, outward travel past the edge counts. Slow notches lose their
 // influence between events, while a fast throw can overcome the resistance.
 const EFFORT_DECAY_MS = 85;
-const THROW_THRESHOLD_PX = 720;
-const FREE_THROW_PX = THROW_THRESHOLD_PX + 240;
+const SOFT_EDGE_PX = 160;
+const FREE_THROW_PX = 420;
 const SOFT_GAIN = 0.12;
+const SCORE_EFFORT_PX = 720;
 
 function edgeTravel(effort: number) {
-  if (effort <= THROW_THRESHOLD_PX) return effort * SOFT_GAIN;
+  if (effort <= SOFT_EDGE_PX) return effort * SOFT_GAIN;
   if (effort >= FREE_THROW_PX)
-    return (
-      effort - ((1 - SOFT_GAIN) * (THROW_THRESHOLD_PX + FREE_THROW_PX)) / 2
-    );
+    return effort - ((1 - SOFT_GAIN) * (SOFT_EDGE_PX + FREE_THROW_PX)) / 2;
 
   // Integral of a smoothstep gain from SOFT_GAIN to 1. Taking differences
   // makes a coalesced event travel as far as its constituent packets.
-  const span = FREE_THROW_PX - THROW_THRESHOLD_PX;
-  const t = (effort - THROW_THRESHOLD_PX) / span;
+  const span = FREE_THROW_PX - SOFT_EDGE_PX;
+  const t = (effort - SOFT_EDGE_PX) / span;
   return effort * SOFT_GAIN + (1 - SOFT_GAIN) * span * t ** 3 * (1 - t / 2);
 }
 
@@ -51,9 +50,10 @@ export default function useRailRebound({
   const reduced = useRef(false);
   const running = useRef(false);
   const released = useRef(false);
-  const freshGesture = useRef(false);
+  // One score per gesture. A new swipe resets eligibility, not the spring.
+  const scoreEffort = useRef<number | null>(null);
   const release = useRef({ at: 0, position: 0, duration: 0 });
-  const physics = useRef({ at: 0, velocity: 0 });
+  const physics = useRef({ at: 0, velocity: 0, drive: 0, direct: 0, width: 0 });
   const outward = useRef({ at: 0, effort: 0 });
   const feed = useRef<ReturnType<typeof WheelGestures>["feedWheel"] | null>(
     null,
@@ -61,6 +61,7 @@ export default function useRailRebound({
   const publish = onGeometry;
   const render = useCallback(() => {
     const rail = railRef.current;
+    physics.current.direct = 0;
     if (!rail || renderedOffset.current === offset.current) return;
     renderedOffset.current = offset.current;
     rail.style.setProperty("--rail-edge-x", `${offset.current}px`);
@@ -82,21 +83,36 @@ export default function useRailRebound({
     (now: number) => {
       if (!rate || !running.current) return;
       const state = physics.current;
-      const elapsed = (now - state.at) / 1000;
+      let elapsed = (now - state.at) / 1000;
       if (elapsed <= 0) return;
       const position = offset.current;
-      // Exact critically damped evolution: x'' = -k*x - 2*sqrt(k)*x'.
-      // Input adds displacement immediately; this velocity is the spring's
-      // continuous contribution, not a second estimate of native inertia.
-      const blend = state.velocity + rate * position;
+      if (state.drive && Math.abs(position) < state.width) {
+        // Slow the spring clock only while a burst would outrun the screen.
+        // Bound outward travel by v*t + ½*a*t² (ignoring resistance), not
+        // by clipping the resulting position or throwing away its velocity.
+        const step = state.width * Math.min(0.1, 5 * elapsed);
+        const speed = Math.max(0, state.velocity * Math.sign(position));
+        const force = Math.abs(state.drive);
+        if ((speed + 0.5 * force * elapsed) * elapsed > step) {
+          elapsed =
+            (2 * step) / (speed + Math.sqrt(speed * speed + 2 * force * step));
+        }
+      }
+      // Exact critical spring with a decaying drive for large impulses:
+      // x'' + 2r*x' + r²*x = drive, drive' = -r*drive. Travel and return
+      // share the same velocity, with no animation handoff at the peak.
+      const blend =
+        state.velocity + rate * position + 0.5 * state.drive * elapsed;
       const decay = Math.exp(-rate * elapsed);
       const next = (position + blend * elapsed) * decay;
-      const velocity = (state.velocity - rate * blend * elapsed) * decay;
+      const velocity =
+        (state.velocity + (state.drive - rate * blend) * elapsed) * decay;
       const done =
         next * position <= 0 ||
         (Math.abs(next) < 0.02 && Math.abs(velocity) < 0.1);
       state.at = now;
       state.velocity = done ? 0 : velocity;
+      state.drive = done ? 0 : state.drive * decay;
       if (done) outward.current.effort = 0;
       write(done ? 0 : next);
     },
@@ -159,6 +175,8 @@ export default function useRailRebound({
     cancelFrame(recoil);
     running.current = false;
     physics.current.velocity = 0;
+    physics.current.drive = 0;
+    physics.current.direct = 0;
     outward.current.effort = 0;
   }, [recoil]);
   const cancel = useCallback(() => {
@@ -176,36 +194,48 @@ export default function useRailRebound({
       if (released.current) return;
       const now = performance.now();
       const state = outward.current;
-      // Once a deliberate flick breaks through, let its whole momentum tail
-      // follow. A new gesture must earn its own throw, even during a combo.
-      const before =
-        state.effort >= THROW_THRESHOLD_PX
-          ? state.effort
-          : state.effort * Math.exp((state.at - now) / EFFORT_DECAY_MS);
+      const decay = Math.exp((state.at - now) / EFFORT_DECAY_MS);
+      const before = state.effort * decay;
       state.at = now;
       state.effort = before + Math.abs(delta);
-      if (
-        freshGesture.current &&
-        (!rate || state.effort >= THROW_THRESHOLD_PX)
-      ) {
-        freshGesture.current = false;
-        onOutwardGesture();
+      if (scoreEffort.current !== null) {
+        scoreEffort.current = scoreEffort.current * decay + Math.abs(delta);
+        if (!rate || scoreEffort.current >= SCORE_EFFORT_PX) {
+          scoreEffort.current = null;
+          onOutwardGesture();
+        }
       }
       if (!rate) {
         write(offset.current + delta);
         return;
       }
       const travel = edgeTravel(state.effort) - edgeTravel(before);
-      write(offset.current + Math.sign(delta) * travel);
+      const motion = physics.current;
+      const direction = Math.sign(delta);
+      // Keep small steps direct, even on the first frame. Feed the rest of
+      // a burst into the spring, rather than teleporting past the viewport.
+      motion.width = railRef.current!.clientWidth;
+      const room = Math.max(0, motion.width * 0.1 - motion.direct);
+      const direct = Math.min(room, travel);
+      motion.direct += direct;
+      // A drive contributes ½ F t² exp(-rt), peaking at t = 2/r.
+      // Normalize its peak to the remaining travel, independent of stiffness.
+      motion.drive +=
+        direction * (travel - direct) * rate * rate * (Math.E ** 2 / 2);
+      write(offset.current + direction * direct);
       beginSpring();
     },
-    [cancel, write, rate, beginSpring, onOutwardGesture],
+    [cancel, write, rate, beginSpring, onOutwardGesture, railRef],
   );
   const consume = useCallback(
     (delta: number) => {
       if (delta * offset.current <= 0) return delta;
       // Inward input takes over even while the rail is entirely offscreen.
+      const motion = physics.current;
+      motion.drive = 0;
+      if (motion.velocity * offset.current > 0) motion.velocity = 0;
       outward.current.effort = 0;
+      if (scoreEffort.current !== null) scoreEffort.current = 0;
       if (!rate) stop();
       released.current = false;
       const taken =
@@ -246,8 +276,7 @@ export default function useRailRebound({
         !state.isEnding &&
         (state.isStart || separateFlick)
       ) {
-        freshGesture.current = true;
-        outward.current.effort = 0;
+        scoreEffort.current = 0;
         if (!rate) stop();
         released.current = false;
       }

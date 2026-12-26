@@ -75,7 +75,7 @@ for (const spring of SPRINGS) {
       expect(current).toBeLessThan(peak);
       return current / peak;
     };
-    const large = await remaining(1500);
+    const large = await remaining(300);
     await page.keyboard.press("Escape");
     const small = await remaining(120);
     expect(large).toBeCloseTo(small, 2);
@@ -134,7 +134,11 @@ for (const spring of SPRINGS) {
     await openLab(page, spring, true);
     const rail = page.locator(".desk-rail");
     await push(rail, 2200, false);
-    await paint(page);
+    // Compare at the same point in the outward stroke, before the peak.
+    for (let i = 0; i < 32; i++) {
+      await paint(page);
+      if ((await rail.boundingBox())!.x > 1200) break;
+    }
     expect(
       await rail
         .locator(".desk-card")

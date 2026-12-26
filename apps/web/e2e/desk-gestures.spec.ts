@@ -236,6 +236,11 @@ test.describe("rail boundary feedback", () => {
         await page.clock.runFor(interval);
         peak = Math.max(peak, (await rail.boundingBox())!.x);
       }
+      // A strong burst can still be travelling after its last packet.
+      for (let i = 0; i < 16; i++) {
+        await page.clock.runFor(16);
+        peak = Math.max(peak, (await rail.boundingBox())!.x);
+      }
       return peak;
     };
 
@@ -246,10 +251,9 @@ test.describe("rail boundary feedback", () => {
     await page.clock.runFor(3000);
     expect((await rail.boundingBox())!.x).toBe(0);
 
-    // This cadence used to send the entire rail offscreen. Adding more
-    // packets at the same pace must not eventually unlock a throw.
+    // The rail moves freely even if the gesture never earns a score.
     const brisk = await push(16, 120);
-    expect(brisk).toBeLessThan(200);
+    expect(brisk).toBeGreaterThan(1300);
     await expect(record).toBeHidden();
     await page.clock.runFor(3000);
 
@@ -259,6 +263,35 @@ test.describe("rail boundary feedback", () => {
     await page.clock.runFor(3000);
     expect((await rail.boundingBox())!.x).toBe(0);
     expect(await rail.evaluate((element) => element.scrollLeft)).toBe(0);
+  });
+
+  test("one large wheel packet carries paper through visible frames and yields immediately on reversal", async ({
+    page,
+  }) => {
+    const rail = await clockedDesk(page);
+    const card = rail.locator(".desk-card").first();
+    const origin = (await card.boundingBox())!.x;
+    await wheel(page, -2400, false);
+    let previous = origin;
+    for (let i = 0; i < 7; i++) {
+      await page.clock.runFor(16);
+      const left = (await card.boundingBox())!.x;
+      expect(left).toBeGreaterThan(previous);
+      expect(left).toBeLessThan(1280);
+      expect(left - previous).toBeLessThan(240);
+      previous = left;
+    }
+    await expect(page.locator("[data-desk-distance-record]")).toBeHidden();
+    await wheel(page, 100, false);
+    for (let i = 0; i < 12; i++) {
+      await page.clock.runFor(16);
+      const left = (await card.boundingBox())!.x;
+      expect(left).toBeLessThan(previous);
+      previous = left;
+    }
+    await page.clock.runFor(2500);
+    expect((await rail.boundingBox())!.x).toBe(0);
+    await expect(page.locator("[data-desk-distance-record]")).toBeHidden();
   });
 
   test("off-desk combos count fresh swipes, not packets, and expire with the score", async ({
@@ -273,6 +306,7 @@ test.describe("rail boundary feedback", () => {
     };
 
     await flick(1800);
+    await page.clock.runFor(320);
     await expect(score).toBeVisible();
     await flick(260);
     await flick(180, true);
@@ -293,15 +327,18 @@ test.describe("rail boundary feedback", () => {
     await expect(combo).toHaveText("2× Combo");
     await page.clock.runFor(300);
     await flick(1800);
+    await page.clock.runFor(320);
     await expect(combo).toHaveText("3× Combo");
     await page.clock.runFor(300);
     await flick(120);
     await expect(combo).toHaveText("3× Combo");
     await flick(1800);
+    await page.clock.runFor(320);
     await expect(combo).toHaveText("4× Combo");
     await page.clock.runFor(6000);
     await expect(score).toBeHidden();
     await flick(1800);
+    await page.clock.runFor(320);
     await expect(score).toBeVisible();
     await expect(combo).toBeHidden();
   });
@@ -373,11 +410,12 @@ test.describe("rail boundary feedback", () => {
   }) => {
     const rail = await clockedDesk(page);
     await page.mouse.move(180, 180);
-    await nativeWheelFrame(page, -1200);
+    await nativeWheelFrame(page, -650);
+    await page.clock.runFor(144);
     const firstPush = (await rail.boundingBox())!.x;
     expect(firstPush).toBeGreaterThan(200);
     await page.mouse.move(181, 181);
-    await nativeWheelFrame(page, -1200);
+    await nativeWheelFrame(page, -650);
     expect((await rail.boundingBox())!.x).toBeGreaterThan(firstPush);
     await page.clock.runFor(3000);
     expect(
@@ -414,7 +452,7 @@ test.describe("rail boundary feedback", () => {
     const placedBox = (await placed.boundingBox())!;
     const relative = placedBox.x - firstBox.x;
     await wheel(page, -2600, false);
-    await page.clock.runFor(16);
+    await page.clock.runFor(304);
     expect(
       await page
         .locator(".desk-card")
@@ -464,7 +502,7 @@ test.describe("rail boundary feedback", () => {
         Math.max(...cards.map((card) => card.getBoundingClientRect().right)),
       );
     await wheel(page, right + 1200, false);
-    await page.clock.runFor(16);
+    await page.clock.runFor(304);
     expect(
       await page
         .locator(".desk-card")

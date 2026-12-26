@@ -58,9 +58,13 @@ test("only a fully off-screen throw unlocks a record, which survives reload and 
     await page.evaluate((key) => localStorage.getItem(key), RECORD_KEY),
   ).toBe(String(best));
   await page.mouse.move(640, 400);
+  // Clearing the screen alone is no longer a score, but the spring must
+  // still let the entire rail pass the edge.
   await page.mouse.wheel(-1300, 0);
-  await page.waitForFunction(
-    () => document.querySelector(".desk-rail")!.getBoundingClientRect().x > 0,
+  await page.waitForFunction(() =>
+    Array.from(document.querySelectorAll(".desk-card")).every(
+      (card) => card.getBoundingClientRect().left >= innerWidth,
+    ),
   );
   await expect(page.locator(recordSelector)).toBeHidden();
   await returnToDesk(page);
@@ -122,6 +126,8 @@ test("feedback appears in flight, expires after return, and a new throw cancels 
   await page.mouse.move(640, 400);
   await page.mouse.wheel(-2400, 0);
   await page.clock.runFor(16);
+  await expect(page.locator(recordSelector)).toBeHidden();
+  await page.clock.runFor(288);
   await expect(page.locator(recordSelector)).toBeVisible();
   const rail = page.locator(".desk-rail");
   expect(
@@ -169,7 +175,7 @@ test("this throw's live record increases independently of an unbeaten best and n
   const current = async () =>
     Number(await feedback.getAttribute("data-desk-distance-current"));
   await page.mouse.wheel(-2400, 0);
-  await page.clock.runFor(16);
+  await page.clock.runFor(448);
   await expect(feedback).toBeVisible();
   const first = await current();
   expect(first).toBeGreaterThan(500);
@@ -188,11 +194,11 @@ test("this throw's live record increases independently of an unbeaten best and n
   const returning = await current();
   expect(await offset()).toBeLessThan(initialOffset);
   expect(returning).toBe(first);
-  await page.mouse.wheel(-1400, 0);
-  await page.clock.runFor(16);
+  await page.mouse.wheel(-2400, 0);
+  await page.clock.runFor(448);
   const outward = await current();
   expect(outward).toBeGreaterThan(returning);
-  await page.clock.runFor(2200);
+  await page.clock.runFor(2800);
   await returnToDesk(page);
   const result = await current();
   expect(result).toBe(outward);

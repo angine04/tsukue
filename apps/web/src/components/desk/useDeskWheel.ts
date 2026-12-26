@@ -66,13 +66,12 @@ export default function useDeskWheel(
       if (rail.dataset.input !== "wheel" || written !== rail.scrollLeft) {
         stop();
         rebound.cancel();
-      } else if (animation && (!smooth || (target - written) * delta < 0)) {
+      } else if (animation && (target - written) * delta < 0) {
         stop();
       }
       takeControl();
       if (rail.dataset.input !== "wheel") rail.dataset.input = "wheel";
-      // Every wheel axis and unit feeds the same spring. Smooth only the
-      // native part of a step; never discard or cap travel beyond either end.
+      // The spring owns overflow; the wheel animation owns only native travel.
       rebound.input(event);
       delta = rebound.consume(delta);
       const end = Math.max(0, rail.scrollWidth - rail.clientWidth);
@@ -94,11 +93,16 @@ export default function useDeskWheel(
       if (next === target) return;
       // Keep the unrounded destination across packets, including subpixels.
       target = next;
-      if (!smooth) {
+      // A single packet can cross several cards and the edge at once.
+      // Keep normal trackpad travel direct, but show the intervening cards.
+      const jump = Math.abs(target - written) > rail.clientWidth / 3;
+      if (!smooth && (!jump || reduced.matches)) {
+        if (animation) cancelAnimationFrame(animation);
+        animation = 0;
         write(target);
         return;
       }
-      remaining = STEP_MS;
+      remaining = jump ? 220 : STEP_MS;
       if (!animation) {
         lastFrame = performance.now();
         animation = requestAnimationFrame(step);

@@ -75,7 +75,7 @@ for (const spring of SPRINGS) {
       expect(current).toBeLessThan(peak);
       return current / peak;
     };
-    const large = await remaining(400);
+    const large = await remaining(1500);
     await page.keyboard.press("Escape");
     const small = await remaining(120);
     expect(large).toBeCloseTo(small, 2);
@@ -133,7 +133,7 @@ for (const spring of SPRINGS) {
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await openLab(page, spring, true);
     const rail = page.locator(".desk-rail");
-    await push(rail, 1600, false);
+    await push(rail, 2200, false);
     await paint(page);
     expect(
       await rail

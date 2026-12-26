@@ -35,7 +35,7 @@ test("only a fully off-screen throw unlocks a record, which survives reload and 
   ).toBeNull();
   await expect(page.locator(recordSelector)).toBeHidden();
 
-  await page.mouse.wheel(-1800, 0);
+  await page.mouse.wheel(-2400, 0);
   await expect(page.locator(recordSelector)).toBeVisible();
   await returnToDesk(page);
   const best = Number(
@@ -59,6 +59,13 @@ test("only a fully off-screen throw unlocks a record, which survives reload and 
   ).toBe(String(best));
   await page.mouse.move(640, 400);
   await page.mouse.wheel(-1300, 0);
+  await page.waitForFunction(
+    () => document.querySelector(".desk-rail")!.getBoundingClientRect().x > 0,
+  );
+  await expect(page.locator(recordSelector)).toBeHidden();
+  await returnToDesk(page);
+  await expect(page.locator(recordSelector)).toBeHidden();
+  await page.mouse.wheel(-1800, 0);
   await expect(page.locator(recordSelector)).toBeVisible();
   await returnToDesk(page);
   await expect(page.locator(recordSelector)).toHaveAttribute(
@@ -81,13 +88,17 @@ test("denied storage keeps an in-memory record without breaking article reading"
     });
   });
   await settle(page);
-  await page.mouse.wheel(-1800, 0);
+  await page.mouse.wheel(-2400, 0);
   await expect(page.locator(recordSelector)).toBeVisible();
   await returnToDesk(page);
   const best = await page
     .locator(recordSelector)
     .getAttribute("data-desk-distance-record");
-  await page.locator('.desk-card[data-kind="article"]').first().click();
+  // Locator.click can scroll a transformed card before pointerdown. Click
+  // the visible paper where it returned, not a newly scrolled layout box.
+  const card = page.locator('.desk-card[data-kind="article"]').first();
+  const box = (await card.boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -109,7 +120,7 @@ test("feedback appears in flight, expires after return, and a new throw cancels 
   await page.clock.runFor(1200);
   await expect(page.locator(recordSelector)).toBeHidden();
   await page.mouse.move(640, 400);
-  await page.mouse.wheel(-1800, 0);
+  await page.mouse.wheel(-2400, 0);
   await page.clock.runFor(16);
   await expect(page.locator(recordSelector)).toBeVisible();
   const rail = page.locator(".desk-rail");
@@ -122,7 +133,7 @@ test("feedback appears in flight, expires after return, and a new throw cancels 
   await returnToDesk(page);
   await expect(page.locator(recordSelector)).toBeVisible();
 
-  await page.mouse.wheel(-1800, 0);
+  await page.mouse.wheel(-2400, 0);
   await page.clock.runFor(1600);
   await expect(page.locator(recordSelector)).toBeVisible();
   await page.clock.runFor(2400);
@@ -157,7 +168,7 @@ test("this throw's live record increases independently of an unbeaten best and n
   const feedback = page.locator(recordSelector);
   const current = async () =>
     Number(await feedback.getAttribute("data-desk-distance-current"));
-  await page.mouse.wheel(-1800, 0);
+  await page.mouse.wheel(-2400, 0);
   await page.clock.runFor(16);
   await expect(feedback).toBeVisible();
   const first = await current();
@@ -177,7 +188,7 @@ test("this throw's live record increases independently of an unbeaten best and n
   const returning = await current();
   expect(await offset()).toBeLessThan(initialOffset);
   expect(returning).toBe(first);
-  await page.mouse.wheel(-600, 0);
+  await page.mouse.wheel(-1400, 0);
   await page.clock.runFor(16);
   const outward = await current();
   expect(outward).toBeGreaterThan(returning);

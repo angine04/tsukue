@@ -20,19 +20,21 @@ interface ReboundOptions {
 // Only recent, outward travel past the edge counts. Slow notches lose their
 // influence between events, while a fast throw can overcome the resistance.
 const EFFORT_DECAY_MS = 85;
-const SOFT_EDGE_PX = 160;
-const FREE_THROW_PX = 420;
+const THROW_THRESHOLD_PX = 720;
+const FREE_THROW_PX = THROW_THRESHOLD_PX + 240;
 const SOFT_GAIN = 0.12;
 
 function edgeTravel(effort: number) {
-  if (effort <= SOFT_EDGE_PX) return effort * SOFT_GAIN;
+  if (effort <= THROW_THRESHOLD_PX) return effort * SOFT_GAIN;
   if (effort >= FREE_THROW_PX)
-    return effort - ((1 - SOFT_GAIN) * (SOFT_EDGE_PX + FREE_THROW_PX)) / 2;
+    return (
+      effort - ((1 - SOFT_GAIN) * (THROW_THRESHOLD_PX + FREE_THROW_PX)) / 2
+    );
 
   // Integral of a smoothstep gain from SOFT_GAIN to 1. Taking differences
   // makes a coalesced event travel as far as its constituent packets.
-  const span = FREE_THROW_PX - SOFT_EDGE_PX;
-  const t = (effort - SOFT_EDGE_PX) / span;
+  const span = FREE_THROW_PX - THROW_THRESHOLD_PX;
+  const t = (effort - THROW_THRESHOLD_PX) / span;
   return effort * SOFT_GAIN + (1 - SOFT_GAIN) * span * t ** 3 * (1 - t / 2);
 }
 
@@ -172,7 +174,20 @@ export default function useRailRebound({
         return;
       }
       if (released.current) return;
-      if (freshGesture.current) {
+      const now = performance.now();
+      const state = outward.current;
+      // Once a deliberate flick breaks through, let its whole momentum tail
+      // follow. A new gesture must earn its own throw, even during a combo.
+      const before =
+        state.effort >= THROW_THRESHOLD_PX
+          ? state.effort
+          : state.effort * Math.exp((state.at - now) / EFFORT_DECAY_MS);
+      state.at = now;
+      state.effort = before + Math.abs(delta);
+      if (
+        freshGesture.current &&
+        (!rate || state.effort >= THROW_THRESHOLD_PX)
+      ) {
         freshGesture.current = false;
         onOutwardGesture();
       }
@@ -180,12 +195,6 @@ export default function useRailRebound({
         write(offset.current + delta);
         return;
       }
-      const now = performance.now();
-      const state = outward.current;
-      const before =
-        state.effort * Math.exp((state.at - now) / EFFORT_DECAY_MS);
-      state.at = now;
-      state.effort = before + Math.abs(delta);
       const travel = edgeTravel(state.effort) - edgeTravel(before);
       write(offset.current + Math.sign(delta) * travel);
       beginSpring();
@@ -227,8 +236,18 @@ export default function useRailRebound({
       // A new hand gesture supersedes inertia; its synthetic end must not start
       // a competing return before the new start immediately takes control.
       if (state.isMomentumCancel) return;
-      if (state.isStart && !state.isMomentum) {
+      // The detector initially groups sparse mouse events for 400ms.
+      // Don't let a second flick inherit a throw that has already peaked.
+      const separateFlick =
+        state.previous &&
+        state.event.timeStamp - state.previous.event.timeStamp >= 200;
+      if (
+        !state.isMomentum &&
+        !state.isEnding &&
+        (state.isStart || separateFlick)
+      ) {
         freshGesture.current = true;
+        outward.current.effort = 0;
         if (!rate) stop();
         released.current = false;
       }

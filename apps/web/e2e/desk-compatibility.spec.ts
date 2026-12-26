@@ -124,7 +124,7 @@ test("vertical mouse wheel can throw all paper past either end and record the pe
         .poll(() => rail.evaluate((element) => element.scrollLeft))
         .toBe(end);
     }
-    await page.mouse.wheel(0, direction * 1800);
+    await page.mouse.wheel(0, direction * 2400);
     await expect
       .poll(async () => -direction * (await rail.boundingBox())!.x, {
         intervals: [10],

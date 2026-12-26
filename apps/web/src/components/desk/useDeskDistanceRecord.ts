@@ -149,6 +149,7 @@ export default function useDeskDistanceRecord(lang: string) {
         rail.parentElement?.dataset.deskEntry !== "complete"
       )
         return;
+      if (!active.current && !newGesture.current) return;
       const distance = offDeskDistance(geometry);
       if (!distance) {
         if (
@@ -158,7 +159,7 @@ export default function useDeskDistanceRecord(lang: string) {
           feedbackRef.current!.dataset.returning = "";
         return;
       }
-      if (!active.current || newGesture.current) {
+      if (newGesture.current) {
         active.current = true;
         newGesture.current = false;
         delete feedbackRef.current!.dataset.returning;

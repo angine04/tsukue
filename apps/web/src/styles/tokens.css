@@ -50,6 +50,8 @@
   --color-card-terracotta: #8e4f36;
   --color-card-muted-on-dark: #e6ddcd;
   --color-desk-ink: var(--color-paper-ivory);
+  --color-hit-gold: #ffcf58;
+  --color-hit-red: #c54221;
 
   /*
    * Derived surfaces for the tool chrome — the dashboard, the comment thread,

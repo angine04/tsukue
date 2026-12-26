@@ -26,6 +26,17 @@ async function clockedDesk(page: Page) {
   return page.locator(".desk-rail");
 }
 
+// Observe real hit testing and preventDefault, but sample at a known frame.
+// A round trip to the test runner can outlast a small edge deflection.
+async function nativeWheelFrame(page: Page, deltaX: number) {
+  const count = await page.evaluate(() => window.deskWheelEvents.length);
+  await page.mouse.wheel(deltaX, 0);
+  await expect
+    .poll(() => page.evaluate(() => window.deskWheelEvents.length))
+    .toBeGreaterThan(count);
+  await page.clock.runFor(16);
+}
+
 async function wheel(page: Page, deltaX: number, momentum?: boolean) {
   await page.locator(".desk-rail").evaluate(
     (surface, { deltaX, momentum }) => {
@@ -213,6 +224,74 @@ test.describe("rail boundary feedback", () => {
     await page.locator('.desk-rail-wrap[data-desk-entry="complete"]').waitFor();
   });
 
+  test("the same outward travel stays close at reading pace but throws the paper on a fast flick", async ({
+    page,
+  }) => {
+    const rail = await clockedDesk(page);
+    const record = page.locator("[data-desk-distance-record]");
+    const push = async (interval: number) => {
+      let peak = 0;
+      for (let step = 0; step < 15; step++) {
+        await wheel(page, -120, false);
+        await page.clock.runFor(interval);
+        peak = Math.max(peak, (await rail.boundingBox())!.x);
+      }
+      return peak;
+    };
+
+    const gentle = await push(96);
+    expect(gentle).toBeGreaterThan(0);
+    expect(gentle).toBeLessThan(60);
+    await expect(record).toBeHidden();
+    await page.clock.runFor(3000);
+    expect((await rail.boundingBox())!.x).toBe(0);
+
+    const fast = await push(16);
+    expect(fast).toBeGreaterThan(900);
+    await expect(record).toBeVisible();
+    await page.clock.runFor(3000);
+    expect((await rail.boundingBox())!.x).toBe(0);
+    expect(await rail.evaluate((element) => element.scrollLeft)).toBe(0);
+  });
+
+  test("off-desk combos count fresh swipes, not packets, and expire with the score", async ({
+    page,
+  }) => {
+    await clockedDesk(page);
+    const score = page.locator("[data-desk-distance-record]");
+    const combo = score.locator(".desk-combo");
+    const flick = async (distance: number, momentum = false) => {
+      await wheel(page, -distance, momentum);
+      await page.clock.runFor(16);
+    };
+
+    await flick(1800);
+    await expect(score).toBeVisible();
+    await flick(260);
+    await flick(180, true);
+    await flick(100, true);
+    await expect(combo).toBeHidden();
+    await flick(650);
+    await expect(combo).toHaveText("2× Combo");
+    await flick(200, true);
+    await expect(combo).toHaveText("2× Combo");
+    await page.clock.runFor(2500);
+    const position = (await score.locator("strong").boundingBox())!;
+    const card = (await page.locator(".desk-card").first().boundingBox())!;
+    expect(position.y + position.height).toBeLessThan(card.y);
+
+    await flick(120);
+    await expect(combo).toHaveText("2× Combo");
+    await page.clock.runFor(300);
+    await flick(1800);
+    await expect(combo).toHaveText("3× Combo");
+    await page.clock.runFor(6000);
+    await expect(score).toBeHidden();
+    await flick(1800);
+    await expect(score).toBeVisible();
+    await expect(combo).toBeHidden();
+  });
+
   test("homepage overflow restores continuously through momentum and gesture end without restarting", async ({
     page,
   }) => {
@@ -278,18 +357,15 @@ test.describe("rail boundary feedback", () => {
   test("the fixed viewport keeps receiving native wheel input after the rail leaves the pointer", async ({
     page,
   }) => {
-    const rail = page.locator(".desk-rail");
+    const rail = await clockedDesk(page);
     await page.mouse.move(180, 180);
-    await page.mouse.wheel(-300, 0);
-    await expect
-      .poll(async () => (await rail.boundingBox())!.x, { intervals: [10] })
-      .toBeGreaterThan(200);
+    await nativeWheelFrame(page, -650);
     const firstPush = (await rail.boundingBox())!.x;
+    expect(firstPush).toBeGreaterThan(200);
     await page.mouse.move(181, 181);
-    await page.mouse.wheel(-300, 0);
-    await expect
-      .poll(async () => (await rail.boundingBox())!.x, { intervals: [10] })
-      .toBeGreaterThan(firstPush);
+    await nativeWheelFrame(page, -650);
+    expect((await rail.boundingBox())!.x).toBeGreaterThan(firstPush);
+    await page.clock.runFor(3000);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBe(await page.evaluate(() => document.documentElement.clientWidth));
@@ -419,20 +495,18 @@ test.describe("rail boundary feedback", () => {
     test(`the ${end ? "right" : "left"} edge visibly stretches and returns without scrolling away`, async ({
       page,
     }) => {
-      const rail = page.locator(".desk-rail");
+      const rail = await clockedDesk(page);
       await rail.evaluate((element, atEnd) => {
         element.scrollLeft = atEnd ? element.scrollWidth : 0;
       }, end);
       const scroll = await rail.evaluate((element) => element.scrollLeft);
       const origin = (await rail.boundingBox())!.x;
       const direction = end ? -1 : 1;
-      await page.mouse.wheel(end ? 160 : -160, 0);
-      await expect
-        .poll(async () => ((await rail.boundingBox())!.x - origin) * direction)
-        .toBeGreaterThan(8);
-      expect(
-        Math.abs((await rail.boundingBox())!.x - origin),
-      ).toBeLessThanOrEqual(160);
+      await nativeWheelFrame(page, end ? 160 : -160);
+      const travel = ((await rail.boundingBox())!.x - origin) * direction;
+      expect(travel).toBeGreaterThan(8);
+      expect(travel).toBeLessThan(32);
+      await page.clock.runFor(2500);
       await expect
         .poll(async () => Math.abs((await rail.boundingBox())!.x - origin))
         .toBeLessThan(0.1);
@@ -501,15 +575,14 @@ test.describe("rail boundary feedback", () => {
   test("clicking stretched paper opens the selected article, not the neighbour", async ({
     page,
   }) => {
-    const rail = page.locator(".desk-rail");
+    const rail = await clockedDesk(page);
     const card = rail.locator(".desk-card").first();
     const href = await card.getAttribute("href");
-    await page.mouse.wheel(-160, 0);
-    await expect
-      .poll(async () => (await rail.boundingBox())!.x)
-      .toBeGreaterThan(8);
+    await nativeWheelFrame(page, -160);
+    expect((await rail.boundingBox())!.x).toBeGreaterThan(8);
     const box = await card.boundingBox();
     await page.mouse.click(box!.x + box!.width - 12, box!.y + box!.height / 2);
+    await page.clock.resume();
     await expect(page.getByRole("dialog")).toBeVisible();
     await expect(page).toHaveURL(new URL(href!, page.url()).toString());
     await page.keyboard.press("Escape");

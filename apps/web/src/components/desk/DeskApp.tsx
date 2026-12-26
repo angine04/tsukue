@@ -203,8 +203,15 @@ export default function DeskApp({
   const dialogOpenRef = useRef(false);
   const layoutAnimatingRef = useRef(false);
   const scrollingRef = useRef(false);
-  const { feedbackRef: distanceFeedbackRef, observe: observeDistance } =
-    useDeskDistanceRecord(lang);
+  const {
+    feedbackRef,
+    scoreRef,
+    bestRef,
+    comboRef,
+    announcementRef,
+    observe: observeDistance,
+    onOutwardGesture,
+  } = useDeskDistanceRecord(lang);
 
   const syncLightingPause = useCallback(() => {
     lightingRef.current?.setPaused(
@@ -538,7 +545,7 @@ export default function DeskApp({
           entrance={!initialSheet}
           edgeSpring={edgeSpring}
           placementResetKey={placementResetKey}
-          distanceFeedbackRef={distanceFeedbackRef}
+          onOutwardGesture={onOutwardGesture}
           onPlacementsChange={setHasPlacements}
           expandedLayoutId={
             mode.type === "article" ? cardLayoutId(mode) : undefined
@@ -548,6 +555,21 @@ export default function DeskApp({
           onLayoutAnimationStart={handleLayoutAnimationStart}
           onLayoutAnimationComplete={handleLayoutAnimationComplete}
         />
+        <div
+          ref={feedbackRef}
+          className="desk-score"
+          data-desk-distance-record=""
+          hidden
+          aria-hidden="true"
+        >
+          <div className="desk-impact">
+            <span ref={comboRef} className="desk-combo" hidden />
+            <strong ref={scoreRef} />
+            <span className="desk-score-unit">px</span>
+            <span ref={bestRef} className="desk-best" />
+          </div>
+        </div>
+        <span ref={announcementRef} className="sr-only" role="status" />
         <AnimatePresence>
           {mode.type === "article" && (
             <Sheet

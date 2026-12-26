@@ -10,28 +10,66 @@ import type { DeskLightGeometry } from "./lighting/geometry";
 export default function useDeskDistanceRecord(lang: string) {
   const { tFormat } = useI18n(lang);
   const formatter = useMemo(() => new Intl.NumberFormat(lang), [lang]);
-  const feedbackRef = useRef<HTMLParagraphElement>(null);
+  const feedbackRef = useRef<HTMLDivElement>(null);
+  const scoreRef = useRef<HTMLElement>(null);
+  const bestRef = useRef<HTMLSpanElement>(null);
+  const comboRef = useRef<HTMLSpanElement>(null);
+  const announcementRef = useRef<HTMLSpanElement>(null);
+  const combo = useRef(0);
+  const newGesture = useRef(false);
+  const onOutwardGesture = useCallback(() => {
+    newGesture.current = true;
+  }, []);
   const best = useRef(0);
   const peak = useRef(0);
   const active = useRef(false);
   const hideTimer = useRef(0);
   const displayed = useRef({ current: -1, best: -1 });
 
+  const hit = useCallback(() => {
+    const feedback = feedbackRef.current!;
+    const label = comboRef.current!;
+    clearTimeout(hideTimer.current);
+    feedback.hidden = false;
+    delete feedback.dataset.settled;
+    combo.current += 1;
+    label.hidden = combo.current < 2;
+    label.textContent = label.hidden
+      ? ""
+      : tFormat("desk.combo", { count: combo.current });
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      // Animate the wrapper, not the text that changes every frame.
+      feedback.firstElementChild!.animate(
+        [
+          { transform: "translateY(0.55em) scale(0.52)", opacity: 0 },
+          {
+            transform: "translateY(-0.08em) scale(1.16)",
+            opacity: 1,
+            offset: 0.32,
+          },
+          { transform: "none", opacity: 1 },
+        ],
+        { duration: 280, easing: "ease-out", composite: "add" },
+      );
+    }
+  }, [tFormat]);
+
   const paint = useCallback(
     (distance: number, record: number) => {
-      const feedback = feedbackRef.current;
-      if (!feedback) return;
-      if (feedback.hidden) feedback.hidden = false;
+      const feedback = feedbackRef.current!;
       const previous = displayed.current;
-      if (previous.current === distance && previous.best === record) return;
-      previous.current = distance;
-      previous.best = record;
-      feedback.dataset.deskDistanceCurrent = String(distance);
-      feedback.dataset.deskDistanceRecord = String(record);
-      feedback.textContent = tFormat("desk.distanceRecord", {
-        current: formatter.format(distance),
-        best: formatter.format(record),
-      });
+      if (previous.current !== distance) {
+        previous.current = distance;
+        feedback.dataset.deskDistanceCurrent = String(distance);
+        scoreRef.current!.textContent = formatter.format(distance);
+      }
+      if (previous.best !== record) {
+        previous.best = record;
+        feedback.dataset.deskDistanceRecord = String(record);
+        bestRef.current!.textContent = tFormat("desk.best", {
+          best: formatter.format(record),
+        });
+      }
     },
     [formatter, tFormat],
   );
@@ -79,13 +117,28 @@ export default function useDeskDistanceRecord(lang: string) {
         Number.parseFloat(rail.style.getPropertyValue("--rail-edge-x")) || 0;
       if (edge === 0) {
         const throwPeak = peak.current;
+        newGesture.current = false;
         save();
         peak.current = 0;
         if (active.current) {
           active.current = false;
           paint(throwPeak, best.current);
+          const feedback = feedbackRef.current!;
+          feedback.dataset.returning = "";
+          feedback.dataset.settled = "";
+          // Announce only the final result, never the frame-by-frame score.
+          announcementRef.current!.textContent =
+            tFormat("desk.distanceRecord", {
+              current: formatter.format(throwPeak),
+              best: formatter.format(best.current),
+            }) +
+            " " +
+            comboRef.current!.textContent;
           hideTimer.current = window.setTimeout(() => {
-            if (feedbackRef.current) feedbackRef.current.hidden = true;
+            feedback.hidden = true;
+            combo.current = 0;
+            if (announcementRef.current)
+              announcementRef.current.textContent = "";
           }, 3000);
         }
         return;
@@ -97,17 +150,34 @@ export default function useDeskDistanceRecord(lang: string) {
       )
         return;
       const distance = offDeskDistance(geometry);
-      if (distance === 0 && !active.current) return;
-      if (!active.current) {
-        clearTimeout(hideTimer.current);
-        active.current = true;
+      if (!distance) {
+        if (
+          active.current &&
+          !feedbackRef.current!.hasAttribute("data-returning")
+        )
+          feedbackRef.current!.dataset.returning = "";
+        return;
       }
-      // Update only the tiny readout, not React or storage, during the throw.
+      if (!active.current || newGesture.current) {
+        active.current = true;
+        newGesture.current = false;
+        delete feedbackRef.current!.dataset.returning;
+        hit();
+      }
+      // Update only the score text, not React or storage, during the throw.
       peak.current = Math.max(peak.current, distance);
       paint(peak.current, Math.max(best.current, peak.current));
     },
-    [paint, save],
+    [formatter, hit, paint, save, tFormat],
   );
 
-  return { feedbackRef, observe };
+  return {
+    feedbackRef,
+    scoreRef,
+    bestRef,
+    comboRef,
+    announcementRef,
+    observe,
+    onOutwardGesture,
+  };
 }

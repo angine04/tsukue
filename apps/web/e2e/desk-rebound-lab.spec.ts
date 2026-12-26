@@ -63,19 +63,23 @@ for (const spring of SPRINGS) {
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await openLab(page, spring, true);
     const rail = page.locator(".desk-rail");
-    await push(rail, 400, false);
-    await page.clock.runFor(64);
-    const large = (await rail.boundingBox())!.x;
-    expect(large).toBeGreaterThan(0);
-    expect(large).toBeLessThan(400);
+    // Compare decay from the actual displacement, since the initial input
+    // meets different resistance at reading pace and at throwing speed.
+    const remaining = async (distance: number) => {
+      await push(rail, distance, false);
+      await paint(page);
+      const peak = (await rail.boundingBox())!.x;
+      await page.clock.runFor(64);
+      const current = (await rail.boundingBox())!.x;
+      expect(current).toBeGreaterThan(0);
+      expect(current).toBeLessThan(peak);
+      return current / peak;
+    };
+    const large = await remaining(400);
     await page.keyboard.press("Escape");
-    await push(rail, 200, false);
-    await page.clock.runFor(64);
-    const small = (await rail.boundingBox())!.x;
-    // Doubling displacement doubles the restoring response, not a capped or
-    // distance-compressed rubber band.
-    expect(large / small).toBeCloseTo(2, 2);
-    let previous = small;
+    const small = await remaining(120);
+    expect(large).toBeCloseTo(small, 2);
+    let previous = (await rail.boundingBox())!.x;
     for (let frame = 0; frame < 20; frame += 1) {
       await paint(page);
       const current = (await rail.boundingBox())!.x;

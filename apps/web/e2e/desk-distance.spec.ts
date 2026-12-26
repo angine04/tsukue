@@ -58,7 +58,7 @@ test("only a fully off-screen throw unlocks a record, which survives reload and 
     await page.evaluate((key) => localStorage.getItem(key), RECORD_KEY),
   ).toBe(String(best));
   await page.mouse.move(640, 400);
-  await page.mouse.wheel(-1000, 0);
+  await page.mouse.wheel(-1300, 0);
   await expect(page.locator(recordSelector)).toBeVisible();
   await returnToDesk(page);
   await expect(page.locator(recordSelector)).toHaveAttribute(

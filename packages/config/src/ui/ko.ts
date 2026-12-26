@@ -16,6 +16,8 @@ export const ko: UIDictionary = {
   "desk.focusedCard": "현재 카드",
   "desk.distanceRecord":
     "책상 너머로 · 이번 최장 {{current}} px · 역대 최고 {{best}} px",
+  "desk.best": "역대 최고 {{best}} px",
+  "desk.combo": "{{count}}× 콤보",
   "lightingLab.eyebrow": "책상 조명 연구 · 01",
   "lightingLab.title": "하나의 책상, 네 가지 빛",
   "lightingLab.intro":

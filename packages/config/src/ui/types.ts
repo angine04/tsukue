@@ -16,6 +16,8 @@ export interface UIDictionary {
   "desk.clickToRead": string;
   "desk.focusedCard": string;
   "desk.distanceRecord": string;
+  "desk.best": string;
+  "desk.combo": string;
   // Lighting comparison lab
   "lightingLab.eyebrow": string;
   "lightingLab.title": string;

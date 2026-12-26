@@ -13,13 +13,34 @@ export type RailEdgeSpring = keyof typeof RAIL_EDGE_SPRINGS;
 interface ReboundOptions {
   railRef: RefObject<HTMLUListElement | null>;
   onGeometry: () => void;
+  onOutwardGesture: () => void;
   spring?: RailEdgeSpring;
+}
+
+// Only recent, outward travel past the edge counts. Slow notches lose their
+// influence between events, while a fast throw can overcome the resistance.
+const EFFORT_DECAY_MS = 85;
+const SOFT_EDGE_PX = 160;
+const FREE_THROW_PX = 420;
+const SOFT_GAIN = 0.12;
+
+function edgeTravel(effort: number) {
+  if (effort <= SOFT_EDGE_PX) return effort * SOFT_GAIN;
+  if (effort >= FREE_THROW_PX)
+    return effort - ((1 - SOFT_GAIN) * (SOFT_EDGE_PX + FREE_THROW_PX)) / 2;
+
+  // Integral of a smoothstep gain from SOFT_GAIN to 1. Taking differences
+  // makes a coalesced event travel as far as its constituent packets.
+  const span = FREE_THROW_PX - SOFT_EDGE_PX;
+  const t = (effort - SOFT_EDGE_PX) / span;
+  return effort * SOFT_GAIN + (1 - SOFT_GAIN) * span * t ** 3 * (1 - t / 2);
 }
 
 /** Native scrolling owns the content; only overflow translates the scrollport. */
 export default function useRailRebound({
   railRef,
   onGeometry,
+  onOutwardGesture,
   spring = "medium",
 }: ReboundOptions) {
   const rate = Math.sqrt(RAIL_EDGE_SPRINGS[spring]);
@@ -28,8 +49,10 @@ export default function useRailRebound({
   const reduced = useRef(false);
   const running = useRef(false);
   const released = useRef(false);
+  const freshGesture = useRef(false);
   const release = useRef({ at: 0, position: 0, duration: 0 });
   const physics = useRef({ at: 0, velocity: 0 });
+  const outward = useRef({ at: 0, effort: 0 });
   const feed = useRef<ReturnType<typeof WheelGestures>["feedWheel"] | null>(
     null,
   );
@@ -72,6 +95,7 @@ export default function useRailRebound({
         (Math.abs(next) < 0.02 && Math.abs(velocity) < 0.1);
       state.at = now;
       state.velocity = done ? 0 : velocity;
+      if (done) outward.current.effort = 0;
       write(done ? 0 : next);
     },
     [rate, write],
@@ -133,6 +157,7 @@ export default function useRailRebound({
     cancelFrame(recoil);
     running.current = false;
     physics.current.velocity = 0;
+    outward.current.effort = 0;
   }, [recoil]);
   const cancel = useCallback(() => {
     stop();
@@ -147,17 +172,31 @@ export default function useRailRebound({
         return;
       }
       if (released.current) return;
-      // Keep native input immediate. Springs integrate between packets rather
-      // than compressing each delta or discarding the browser's momentum tail.
-      write(offset.current + delta);
-      if (rate) beginSpring();
+      if (freshGesture.current) {
+        freshGesture.current = false;
+        onOutwardGesture();
+      }
+      if (!rate) {
+        write(offset.current + delta);
+        return;
+      }
+      const now = performance.now();
+      const state = outward.current;
+      const before =
+        state.effort * Math.exp((state.at - now) / EFFORT_DECAY_MS);
+      state.at = now;
+      state.effort = before + Math.abs(delta);
+      const travel = edgeTravel(state.effort) - edgeTravel(before);
+      write(offset.current + Math.sign(delta) * travel);
+      beginSpring();
     },
-    [cancel, write, rate, beginSpring],
+    [cancel, write, rate, beginSpring, onOutwardGesture],
   );
   const consume = useCallback(
     (delta: number) => {
       if (delta * offset.current <= 0) return delta;
       // Inward input takes over even while the rail is entirely offscreen.
+      outward.current.effort = 0;
       if (!rate) stop();
       released.current = false;
       const taken =
@@ -189,6 +228,7 @@ export default function useRailRebound({
       // a competing return before the new start immediately takes control.
       if (state.isMomentumCancel) return;
       if (state.isStart && !state.isMomentum) {
+        freshGesture.current = true;
         if (!rate) stop();
         released.current = false;
       }

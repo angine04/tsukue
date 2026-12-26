@@ -60,6 +60,11 @@ test("line and page wheel units use browser-independent dimensions", async ({
   );
   await send(2);
   await expect.poll(position).toBe(end);
+  // A single Page wheel notch at the edge isn't a screen-wide fling.
+  await send(2);
+  await expect.poll(async () => (await rail.boundingBox())!.x).toBeLessThan(-1);
+  expect(Math.abs((await rail.boundingBox())!.x)).toBeLessThan(60);
+  await expect(page.locator("[data-desk-distance-record]")).toBeHidden();
 });
 
 test("wheel notches accumulate, carry the paper shadow and reverse without snapping", async ({

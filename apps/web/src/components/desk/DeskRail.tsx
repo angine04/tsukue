@@ -6,7 +6,6 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
-  type RefObject,
 } from "react";
 import { useI18n } from "../../hooks/useI18n";
 import { cardLayoutId, type DeskItem } from "../../lib/cards";
@@ -56,7 +55,7 @@ interface DeskRailProps {
   /** Layout id of the open sheet, so its card can step out of the document. */
   expandedLayoutId?: string;
   placementResetKey?: number;
-  distanceFeedbackRef?: RefObject<HTMLParagraphElement | null>;
+  onOutwardGesture: () => void;
   onPlacementsChange?: (dirty: boolean) => void;
   onGeometry?: DeskRailGeometryListener;
   onScrollActivity: (scrolling: boolean) => void;
@@ -75,7 +74,7 @@ function DeskRail({
   edgeSpring,
   expandedLayoutId,
   placementResetKey = 0,
-  distanceFeedbackRef,
+  onOutwardGesture,
   onPlacementsChange,
   onGeometry,
   onScrollActivity,
@@ -128,6 +127,7 @@ function DeskRail({
   const rebound = useRailRebound({
     railRef,
     onGeometry: publishGeometry,
+    onOutwardGesture,
     spring: edgeSpring,
   });
 
@@ -915,13 +915,6 @@ function DeskRail({
         </div>
 
         <p className="desk-hint">{t("desk.clickToRead")}</p>
-        <p
-          ref={distanceFeedbackRef}
-          hidden
-          role="status"
-          data-desk-distance-record=""
-          className="m-0 px-6 text-center font-sans text-sm text-desk-ink tabular-nums"
-        />
       </div>
     </div>
   );

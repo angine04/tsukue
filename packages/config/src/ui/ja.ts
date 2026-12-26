@@ -16,6 +16,8 @@ export const ja: UIDictionary = {
   "desk.focusedCard": "現在のカード",
   "desk.distanceRecord":
     "机の向こうへ · 今回の最長 {{current}} px · 自己ベスト {{best}} px",
+  "desk.best": "自己ベスト {{best}} px",
+  "desk.combo": "{{count}}× コンボ",
   "lightingLab.eyebrow": "デスクの光の研究 · 01",
   "lightingLab.title": "ひとつの机、四つの光",
   "lightingLab.intro": "同じ机、同じ記事を、四種類の光のもとで見比べます。",

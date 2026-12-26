@@ -81,7 +81,16 @@ export default function useDeskWheel(
       const next = Math.max(0, Math.min(end, requested));
       if (event.cancelable && (event.deltaX !== 0 || next !== target))
         event.preventDefault();
-      if (requested !== next) rebound.push(next - requested);
+      if (requested !== next) {
+        // A page is a navigation unit, not a viewport-wide physical fling.
+        // Count its overflow as the same fraction of a wheel notch.
+        const overflow = next - requested;
+        rebound.push(
+          mode === WheelEvent.DOM_DELTA_PAGE
+            ? (overflow / scale) * 120
+            : overflow,
+        );
+      }
       if (next === target) return;
       // Keep the unrounded destination across packets, including subpixels.
       target = next;

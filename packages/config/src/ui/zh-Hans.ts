@@ -16,6 +16,8 @@ export const zhHans: UIDictionary = {
   "desk.focusedCard": "当前卡片",
   "desk.distanceRecord":
     "飞出桌面 · 本次最远 {{current}} px · 历史最佳 {{best}} px",
+  "desk.best": "历史最佳 {{best}} px",
+  "desk.combo": "{{count}}× 连击",
   "lightingLab.eyebrow": "书桌光线研究 · 01",
   "lightingLab.title": "一张书桌，四种光",
   "lightingLab.intro": "同一张书桌、同一批文章，在四种光线下呈现。",

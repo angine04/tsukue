@@ -377,8 +377,7 @@
   color: var(--color-desk-ink);
 }
 
-/* The throw score is a single print over the desk, outside the scrollport.
-   Only a new hit animates it; updating the number never restarts the punch. */
+/* A loose score slip, independent of the moving rail and its hit targets. */
 .desk-score {
   position: absolute;
   inset: 0;
@@ -386,11 +385,8 @@
   overflow: hidden;
   pointer-events: none;
   user-select: none;
-  font: 700 clamp(3rem, min(16vw, 14vh), 7rem) / 1 var(--font-sans);
   font-variant-numeric: tabular-nums;
-  text-transform: uppercase;
   white-space: nowrap;
-  color: var(--color-paper-ivory);
 }
 
 .desk-impact {
@@ -398,121 +394,62 @@
   top: 40%;
   left: 50%;
   translate: -50% -50%;
-  transform: rotate(-8deg) skewX(-12deg);
-  isolation: isolate;
-  paint-order: stroke fill;
-  -webkit-text-stroke: 0.075em var(--color-ink);
-  text-shadow:
-    -0.035em 0.05em var(--color-hit-red),
-    -0.065em 0.08em var(--color-ink);
+  rotate: -3deg;
+  min-width: 11rem;
+  padding: 1.6rem 1.4rem 0.9rem;
+  text-align: center;
+  color: var(--color-ink);
+  background-color: var(--color-card-ivory);
+  border-radius: 2px;
+  box-shadow: var(--shadow-card-rest);
 }
 
 .desk-impact strong {
-  letter-spacing: -0.04em;
-}
-
-.desk-impact::before,
-.desk-impact::after {
-  position: absolute;
-  content: "";
-  z-index: -1;
-}
-
-.desk-impact::before {
-  inset: 0.16em -0.55em 0 -0.6em;
-  background: var(--color-hit-red);
-  clip-path: polygon(
-    0 31%,
-    28% 25%,
-    13% 7%,
-    45% 22%,
-    94% 12%,
-    82% 36%,
-    100% 34%,
-    86% 52%,
-    96% 61%,
-    72% 64%,
-    82% 92%,
-    34% 82%,
-    2% 97%,
-    18% 69%,
-    5% 72%,
-    15% 54%
-  );
-}
-
-.desk-impact::after {
-  inset: -0.3em -1.05em -0.28em;
-  background: var(--color-hit-gold);
-  clip-path: polygon(
-    0 11%,
-    19% 32%,
-    9% 14%,
-    24% 38%,
-    12% 40%,
-    23% 45%,
-    10% 51%,
-    20% 39%,
-    0 37%,
-    16% 34%,
-    0 11%,
-    100% 11%,
-    79% 39%,
-    93% 31%,
-    85% 43%,
-    100% 44%,
-    83% 49%,
-    94% 63%,
-    81% 55%,
-    90% 80%,
-    73% 56%,
-    80% 46%,
-    76% 35%,
-    100% 11%
-  );
+  font: italic 400 clamp(2.75rem, min(13vw, 8vh), 4.5rem) / 0.95
+    var(--font-serif);
+  letter-spacing: -0.035em;
 }
 
 .desk-score-unit {
-  margin-left: 0.15em;
-  font-size: 0.32em;
-  color: var(--color-hit-gold);
-  -webkit-text-stroke-width: 0.13em;
+  margin-left: 0.25em;
+  font: italic 1.25rem var(--font-serif);
+  color: var(--color-card-muted);
 }
 
-.desk-combo,
 .desk-best {
-  position: absolute;
-  font-weight: 700;
-  letter-spacing: 0.055em;
+  display: block;
+  border-top: 1px solid var(--color-line-strong);
+  padding-top: 0.5rem;
+  font: 0.9rem / 1.2 var(--font-sans);
+  letter-spacing: 0.035em;
+  color: var(--color-card-muted);
 }
 
 .desk-combo {
-  bottom: 94%;
-  right: -0.45em;
-  font-size: max(1.3rem, 0.36em);
-  color: var(--color-hit-gold);
-  -webkit-text-stroke-width: 0.14em;
-}
-
-.desk-best {
-  top: 108%;
-  left: 50%;
-  translate: -50% 0;
-  padding: 0.25em 0.7em;
-  font-size: max(1rem, 0.18em);
-  background: var(--color-ink);
-  text-shadow: none;
-  -webkit-text-stroke: 0;
+  position: absolute;
+  top: -0.45rem;
+  right: 0.4rem;
+  rotate: 9deg;
+  padding: 0.25rem 0.5rem;
+  font: 700 0.75rem / 1.15 var(--font-sans);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-accent);
+  background-color: var(--color-card-ivory);
+  border: 2px solid;
+  outline: 1px solid;
+  outline-offset: -4px;
+  border-radius: 2px;
 }
 
 .desk-score[data-returning] {
   translate: 0 -26%;
-  transition: translate 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: translate 260ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .desk-score[data-returning] .desk-impact {
-  scale: 0.7;
-  transition: scale 240ms ease-out;
+  scale: 0.84;
+  transition: scale 260ms ease-out;
 }
 
 .desk-score[data-settled] {
@@ -525,27 +462,44 @@
   }
 }
 
-@media (max-height: 520px) {
+@media (max-width: 520px) and (min-height: 620px) {
   .desk-score[data-returning] {
-    translate: 0 -32%;
+    translate: 0 -21%;
+  }
+}
+
+@media (max-height: 619px) {
+  .desk-score[data-returning] {
+    translate: 0 -31%;
   }
 
   .desk-score[data-returning] .desk-impact {
-    font-size: 2rem;
-    scale: 1;
-    transform: skewX(-10deg);
+    padding: 0.3rem 0.65rem;
+    rotate: -1deg;
   }
 
-  .desk-score[data-returning] .desk-combo,
-  .desk-score[data-returning] .desk-best {
+  .desk-score[data-returning] strong {
+    font-size: 1.6rem;
+  }
+
+  .desk-score[data-returning] .desk-combo {
     position: static;
-    margin-inline: 0.5rem;
-    font-size: 0.85rem;
+    margin-right: 0.55rem;
+    rotate: none;
   }
 
-  .desk-score[data-returning] .desk-impact::before,
-  .desk-score[data-returning] .desk-impact::after {
-    display: none;
+  .desk-score[data-returning] .desk-best {
+    display: inline;
+    margin-left: 0.6rem;
+    padding: 0 0 0 0.6rem;
+    border: none;
+    border-left: 1px solid var(--color-line-strong);
+  }
+}
+
+@media (max-width: 520px) and (min-height: 521px) and (max-height: 619px) {
+  .desk-score[data-returning] {
+    translate: 0 -22%;
   }
 }
 

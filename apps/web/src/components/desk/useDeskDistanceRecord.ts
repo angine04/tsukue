@@ -38,18 +38,18 @@ export default function useDeskDistanceRecord(lang: string) {
       ? ""
       : tFormat("desk.combo", { count: combo.current });
     if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      // Animate the wrapper, not the text that changes every frame.
-      feedback.firstElementChild!.animate(
+      // Slip the paper into view once. Subsequent hits stamp only the ink.
+      const stamp = !label.hidden;
+      const target = stamp ? label : feedback.firstElementChild!;
+      target.animate(
         [
-          { transform: "translateY(0.55em) scale(0.52)", opacity: 0 },
           {
-            transform: "translateY(-0.08em) scale(1.16)",
-            opacity: 1,
-            offset: 0.32,
+            transform: stamp ? "scale(1.18)" : "translateY(14px) rotate(3deg)",
+            opacity: 0,
           },
           { transform: "none", opacity: 1 },
         ],
-        { duration: 280, easing: "ease-out", composite: "add" },
+        { duration: stamp ? 140 : 220, easing: "ease-out", composite: "add" },
       );
     }
   }, [tFormat]);

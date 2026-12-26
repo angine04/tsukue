@@ -80,6 +80,7 @@
 
 /* Original rough paper stock is a cached tile, not a live filter. */
 .desk-card,
+.desk-impact,
 .sheet-surface {
   background-image: var(--paper-tile);
   background-size: var(--paper-tile-size);

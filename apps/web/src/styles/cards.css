@@ -25,8 +25,8 @@
   box-shadow: var(--shadow-card-rest);
   --card-rotation: 0deg;
   --rotation-damping: 1;
-  /* Let the rail's compositor layer carry scrolling; per-card layers can
-     leave stale shadow rasters in Safari and older Chromium builds. */
+  /* Cache the textured face while its angle and position change. */
+  will-change: transform;
   transform: translate(
       calc(
         var(--card-overlap, 0px) * 2 * clamp(-1, calc(var(--rail-x, 0) * 3), 1)
@@ -251,8 +251,33 @@
  * desk.css: Layout loads cards.css after desk.css, so an equal-specificity
  * override in desk.css would lose to the --rotation-damping: 1 above.
  */
-@media (max-width: 720px) {
+@media (max-width: 720px), (max-height: 520px) {
   .desk-card {
     --rotation-damping: 0.35;
+  }
+}
+
+@media (max-height: 520px) {
+  .desk-card {
+    gap: 0.4rem;
+    padding: 1rem;
+  }
+
+  .desk-card-title,
+  .desk-card-description {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+
+  .desk-card-title {
+    font-size: 1.25rem;
+  }
+}
+
+@media (max-height: 350px) {
+  .desk-card-description {
+    display: none;
   }
 }

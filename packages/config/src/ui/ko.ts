@@ -10,9 +10,9 @@ export const ko: UIDictionary = {
   "desk.tagline": "생각. 에세이. 기록.",
   "desk.readArticle": "글 읽기",
   "desk.minRead": "분 읽기",
-  "desk.scrollLeft": "왼쪽으로 스크롤",
-  "desk.scrollRight": "오른쪽으로 스크롤",
-  "desk.clickToRead": "카드를 클릭하여 읽기",
+  "desk.scrollLeft": "이전 카드",
+  "desk.scrollRight": "다음 카드",
+  "desk.clickToRead": "카드를 선택하여 읽기",
   "desk.focusedCard": "현재 카드",
   "desk.distanceRecord":
     "책상 너머로 · 이번 최장 {{current}} px · 역대 최고 {{best}} px",

@@ -10,8 +10,8 @@ export const zhHant: UIDictionary = {
   "desk.tagline": "思考。隨筆。筆記。",
   "desk.readArticle": "閱讀文章",
   "desk.minRead": "分鐘閱讀",
-  "desk.scrollLeft": "向左捲動",
-  "desk.scrollRight": "向右捲動",
+  "desk.scrollLeft": "上一張",
+  "desk.scrollRight": "下一張",
   "desk.clickToRead": "點擊卡片閱讀",
   "desk.focusedCard": "當前卡片",
   "desk.distanceRecord":

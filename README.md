@@ -11,8 +11,8 @@ A tactile, editorial blog template built with Astro, React, and Hono. Designed t
 ### Working today
 
 - **Tactile Desk Homepage** — Posts as paper cards scattered on a warm wood surface under soft, diffuse window light; one card focused at a time, with wheel, native touch scrolling, dot, and arrow-key navigation. The selected window lighting is the default for the homepage, localized desks and direct content routes.
-  Fine wheel deltas retain their fractional remainder instead of losing it to native scrollbar rounding. The curve has no distance-based skip threshold, and wheel input queues pose and lighting work without waiting for native scroll dispatch. Within the native scroll bounds, input is not eased or snapped after the gesture; native touch snapping is unchanged.
-- **Spring Edge Overscroll** — Beyond either native end, the homepage, localized desks and direct content desks use the selected B spring: k=64 s⁻², normalized mass 1 and critical damping (`c=16 s⁻¹`). Wheel/trackpad displacement remains immediate; continuous restoring acceleration increases with overscroll distance. The same spring position and velocity continue through manual input, native inertia and gesture end, without a release-time restart, fixed stretch cap or oscillation.
+  Fine pixel deltas retain their fractional remainder. Coarse vertical wheel steps and line/page input move smoothly between cards; reversing direction or pressing a card takes over immediately. Previous/next buttons and focus dots also work without scrolling.
+- **Spring Edge Overscroll** — Both mouse wheels and trackpads can push the rail beyond either end. The homepage, localized desks and direct content desks use the selected B spring: k=64 s⁻², normalized mass 1 and critical damping (`c=16 s⁻¹`). Overflow displacement remains immediate; continuous restoring acceleration increases with overscroll distance. The same spring position and velocity continue through manual input, native inertia and gesture end, without a release-time restart, fixed stretch cap or oscillation.
   Leaving the viewport does not clamp or rebase the rail, discard input or trigger an early return. Paper may travel fully offscreen and follows continuous spring dynamics back from its real position; inward input takes over immediately. The stationary rail viewport owns the wheel listener so input still reaches the desk after the translated scrollport leaves the pointer, and clipping prevents sideways document overflow. [wheel-gestures](https://github.com/xiel/wheel-gestures) supplies gesture ownership/end detection, with an adaptive idle fallback where native phase metadata is absent; ending a gesture does not reset spring velocity. `scrollend` is not used because input can continue while native `scrollLeft` is stationary at an edge.
   Position and shadow updates share the same Motion frame. Activation, keyboard navigation and history changes settle transient overflow before measuring card positions. Wheel mode disables competing native rubber-banding, reduced motion disables visual overscroll, and touch retains native scrolling and contained browser-provided boundary feedback.
 - **Off-Desk Distance Record** — An easter egg appears only after the entire rail of paper travels beyond one side of the viewport. It measures the gap from the nearest rotated paper edge to the viewport in whole CSS pixels, not ordinary scrolling or the initial entry flight. The peak uses the existing post-render geometry cache; only the tiny readout updates during the throw, with no added layout reads, per-frame React renders or storage writes. Feedback appears while the paper is offscreen, remains through the return and hides three seconds after settling; another qualifying throw cancels the old dismissal. Improved personal bests are saved under `tsukue:desk-distance-record:v1` in same-origin `localStorage`, and page hiding also saves an in-progress peak. Reloads restore the best silently rather than showing a permanent badge; shorter throws do not overwrite it. Records stay on the device and can be reset by clearing that key. Blocked storage falls back to an in-memory record without affecting navigation; CSS-only lighting fallback still supports the record.
@@ -29,7 +29,7 @@ A tactile, editorial blog template built with Astro, React, and Hono. Designed t
 - **Multilingual Content** — One MDX file per language, grouped by `translationKey`
 - **Configurable Routing** — Flat or prefixed post routes, flat or prefixed locale routes
 - **Article Partials** — Chrome-free fragments at `/partials/*` for in-app article expansion
-- **Card-to-Article Expansion** — Clicking a fully visible unplaced article opens it; clipped unplaced cards only centre on the first click. Manually placed cards open from any visible portion, even at an edge, without recentering. Visibility is captured before browser focus can move the rail, and focus and URL update immediately. Pointer focus on placed paper does not scroll the rail; a touch tap does not turn snapping back on until an actual swipe begins. Once the article HTML is ready, unplaced cards centre with expansion, while manually placed cards grow from their actual pose. The Back control, Escape and browser Back collapse the sheet to the saved position and angle without a second layout correction or focus-driven rail move.
+- **Card-to-Article Expansion** — A card cut off at the left or right centres on the first click. A centred card opens even when a short viewport clips its top or bottom. Manually placed cards open from any visible portion without recentering. Visibility is captured before browser focus can move the rail, and focus and URL update immediately. Once the article HTML is ready, unplaced cards centre with expansion, while manually placed cards grow from their actual pose. The Back control, Escape and browser Back collapse the sheet to the saved position and angle.
 - **One Page Per URL** — Landing on an article or the About page directly gives the same desk with the same sheet open, adopted from the server-rendered markup rather than re-fetched
 - **Comments API** — `GET /api/comments` returns approved comments only; `POST /api/comments` validates, verifies Turnstile, rate-limits, detects duplicates and stores everything as _pending_. Addresses are hashed for lookup and encrypted for sending; IPs are salted-hashed, never stored raw
 - **Comment Thread** — A reader-facing thread and form at the foot of every article sheet, inside the same island, so it works the same whether the card was clicked or the URL was opened directly. Bodies render as plain text with only `http(s)` links linkified; nothing a reader types can become markup
@@ -303,9 +303,10 @@ never moves the lamp. This is a restrained lighting approximation, not a full
 global-illumination renderer.
 
 The rail retains wheel/trackpad input, arrow keys, focus dots and touch
-scrolling. Desktop wheel input follows its delta without snapping, normalizes
-line/page wheel units and leaves large off-screen gestures intact; touch keeps
-native snapping. Home landings start at the first card; direct article/About
+scrolling. Wheel input does not snap. Touch uses native snapping from a centred
+card. When switching from an unsnapped wheel position, a tap leaves the rail in
+place and a swipe centres the nearest card after momentum ends.
+Home landings start at the first card; direct article/About
 landings focus their own card. Perimeter props and decorative card/article
 illustrations remain removed.
 
@@ -330,9 +331,9 @@ no environment secrets.
 CSS provides the complete baseline. The internal `data-desk-renderer="shader"`
 attribute is set only after a successful draw; unavailable WebGL, initialization
 failure or context loss leaves the normal CSS paper and shadows visible.
-Every shader frame clears the transparent buffer before drawing, and the rail
-owns one moving compositor layer rather than promoting every card; this avoids
-stale shadow rasters in browsers with weaker transform compositing.
+During scrolling the shadow moves with the paper in CSS, so it cannot trail
+behind native scrolling while the canvas waits for another frame. Window
+lighting resumes from the current card positions after scrolling settles.
 Context restoration uses current rail geometry without resetting scroll or
 focus. GPU drawing pauses while a native article/About dialog is open and
 through its shared-layout return animation; closing resamples the remounted
@@ -613,7 +614,7 @@ desk, the article routes, the comment form and admin protection. It needs two
 things beyond a checkout:
 
 ```bash
-pnpm --filter web exec playwright install chromium   # once per machine
+pnpm --filter web exec playwright install chromium webkit firefox   # once per machine
 # and a .dev.vars, which the API reads for Turnstile, HASH_SALT and ADMIN_TOKEN
 ```
 

@@ -10,8 +10,8 @@ export const zhHans: UIDictionary = {
   "desk.tagline": "思考。随笔。笔记。",
   "desk.readArticle": "阅读文章",
   "desk.minRead": "分钟阅读",
-  "desk.scrollLeft": "向左滚动",
-  "desk.scrollRight": "向右滚动",
+  "desk.scrollLeft": "上一张",
+  "desk.scrollRight": "下一张",
   "desk.clickToRead": "点击卡片阅读",
   "desk.focusedCard": "当前卡片",
   "desk.distanceRecord":

@@ -43,6 +43,7 @@
   gap: 0;
   padding: 0;
   min-height: 100vh;
+  min-height: 100dvh;
 }
 
 /* ---------------------------------------------------------------- header */
@@ -272,9 +273,7 @@
   margin-inline: calc(var(--card-overlap) / -2);
 }
 
-/* Controls and hint share one overlaid stack, so the rail underneath keeps a
-   clean viewport-sized box. The stack itself ignores pointer input; only the
-   dot controls opt back in, so wheel scrolling still reaches the rail. */
+/* Keep the gaps between footer controls transparent to rail gestures. */
 .desk-rail-bottom {
   position: absolute;
   right: 0;
@@ -295,11 +294,22 @@
   gap: clamp(0.75rem, 2vw, 1.5rem);
   width: 100%;
   max-width: 46rem;
+  justify-content: center;
   padding-inline: var(--desk-pad-x);
 }
 
+.desk-scroll-label,
 .desk-dot {
   pointer-events: auto;
+  touch-action: manipulation;
+  min-width: 44px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.desk-scroll-label:disabled {
+  cursor: default;
+  opacity: 0.55;
 }
 
 .desk-scroll-label {
@@ -318,7 +328,10 @@
 
 .desk-dots {
   display: flex;
-  gap: 0.15rem;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  pointer-events: auto;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -326,12 +339,14 @@
 
 .desk-dot {
   position: relative;
-  width: 2.25rem;
-  height: 2.25rem;
+  display: block;
   padding: 0;
   border: 0;
   background: none;
-  cursor: pointer;
+}
+
+.desk-dot:focus-visible {
+  outline-offset: -4px;
 }
 
 .desk-dot::before {
@@ -450,7 +465,7 @@
   color: var(--color-ink);
 }
 
-/* --------------------------------------------------------------- reduced */
+/* ----------------------------------------------------------- small desks */
 
 @media (max-width: 720px) {
   .desk-rail {
@@ -462,12 +477,61 @@
 
   .desk-header {
     align-items: center;
+    gap: 0.5rem;
+  }
+
+  .desk-nav {
+    gap: 0.5rem;
+  }
+
+  .desk-rail-footer {
+    gap: 0;
+    padding-inline: 0.25rem;
+  }
+
+  .desk-scroll-label {
+    font-size: 1.1rem;
+  }
+
+  .desk-scroll-label span,
+  .desk-rail-rule {
+    display: none;
+  }
+}
+
+@media (max-height: 520px) {
+  .desk-app {
+    --desk-pad-y: 0.25rem;
+  }
+
+  .desk-header {
+    align-items: center;
+  }
+
+  .desk-wordmark-tagline,
+  .desk-hint {
+    display: none;
+  }
+
+  .desk-rail-bottom {
+    padding-block: 0.25rem;
+  }
+
+  .desk-rail {
+    --card-height: min(18rem, 100vh - 8rem);
+    --card-height: min(18rem, 100dvh - 8rem);
+    --card-overlap: 0px;
+  }
+
+  .desk-slot {
+    --arc-depth: 4px;
+    --bank-spread: -1deg;
   }
 }
 
 /* Capability-based default also works without JS. Actual input wins on hybrids. */
 @media (pointer: coarse) {
-  .desk-rail {
+  .desk-rail:not([data-input]) {
     scroll-snap-type: x mandatory;
   }
 }
@@ -479,11 +543,6 @@
 /* Wheel feedback is custom; do not also run the browser's native rubber band. */
 .desk-rail[data-input="wheel"] {
   overscroll-behavior-x: none;
-}
-
-.desk-rail[data-input="wheel"],
-.desk-rail[data-input="pointer"] {
-  scroll-snap-type: none;
 }
 
 .desk-slot {

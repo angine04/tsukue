@@ -81,6 +81,16 @@
     0 4px 8px color-mix(in srgb, var(--color-room-shadow) 16%, transparent);
 }
 
+/* Approximate the window's low cast shadow on the paper itself when the
+   independent canvas is paused during asynchronous scrolling. */
+.desk[data-light-candidate="window"]:not([data-desk-renderer="shader"])
+  .desk-card {
+  box-shadow:
+    var(--shadow-card-contact),
+    3px 6px 9px 1px
+      color-mix(in srgb, var(--color-room-shadow) 24%, transparent);
+}
+
 .desk[data-light-candidate="afternoon"] .desk-card {
   box-shadow:
     3px 2px 2px color-mix(in srgb, var(--color-room-shadow) 38%, transparent),

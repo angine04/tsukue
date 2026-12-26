@@ -48,7 +48,7 @@ jobs:
       - name: Schema for the local database the suite uses
         run: pnpm db:migrate:local
 
-      - run: pnpm --filter web exec playwright install --with-deps chromium
+      - run: pnpm --filter web exec playwright install --with-deps chromium webkit firefox
 
       - run: pnpm --filter web test:e2e
 

@@ -10,9 +10,9 @@ export const en: UIDictionary = {
   "desk.tagline": "thoughts. essays. notes.",
   "desk.readArticle": "Read article",
   "desk.minRead": "min read",
-  "desk.scrollLeft": "Scroll",
-  "desk.scrollRight": "Scroll",
-  "desk.clickToRead": "Click the card to read",
+  "desk.scrollLeft": "Previous card",
+  "desk.scrollRight": "Next card",
+  "desk.clickToRead": "Select a card to read",
   "desk.focusedCard": "Focused card",
   "desk.distanceRecord":
     "Off the desk · this throw: {{current}} px · best: {{best}} px",

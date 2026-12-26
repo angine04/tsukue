@@ -10,9 +10,9 @@ export const ja: UIDictionary = {
   "desk.tagline": "思索。随筆。記録。",
   "desk.readArticle": "記事を読む",
   "desk.minRead": "分で読める",
-  "desk.scrollLeft": "左にスクロール",
-  "desk.scrollRight": "右にスクロール",
-  "desk.clickToRead": "カードをクリックして読む",
+  "desk.scrollLeft": "前のカード",
+  "desk.scrollRight": "次のカード",
+  "desk.clickToRead": "カードを選んで読む",
   "desk.focusedCard": "現在のカード",
   "desk.distanceRecord":
     "机の向こうへ · 今回の最長 {{current}} px · 自己ベスト {{best}} px",

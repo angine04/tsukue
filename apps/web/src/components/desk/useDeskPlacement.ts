@@ -222,9 +222,6 @@ export default function useDeskPlacement({
       ) {
         suppressedClickRef.current = touch.index;
         holdFocusRef.current = false;
-        const rail = railRef.current;
-        if (rail && rail.dataset.input !== "touch")
-          rail.dataset.input = "touch";
       }
       const candidate = candidateRef.current;
       if (!candidate || candidate.id !== event.pointerId) return;

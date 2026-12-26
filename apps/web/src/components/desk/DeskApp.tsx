@@ -202,14 +202,27 @@ export default function DeskApp({
   const lightingRef = useRef<DeskLightingController | null>(null);
   const dialogOpenRef = useRef(false);
   const layoutAnimatingRef = useRef(false);
+  const scrollingRef = useRef(false);
   const { feedbackRef: distanceFeedbackRef, observe: observeDistance } =
     useDeskDistanceRecord(lang);
 
   const syncLightingPause = useCallback(() => {
     lightingRef.current?.setPaused(
-      dialogOpenRef.current || layoutAnimatingRef.current,
+      dialogOpenRef.current ||
+        layoutAnimatingRef.current ||
+        scrollingRef.current,
     );
   }, []);
+
+  // Native scrolling can advance on the compositor before the canvas gets
+  // its next frame. Keep the shadow on the moving paper until scroll settles.
+  const handleScrollActivity = useCallback(
+    (scrolling: boolean) => {
+      scrollingRef.current = scrolling;
+      syncLightingPause();
+    },
+    [syncLightingPause],
+  );
 
   const handleLayoutAnimationStart = useCallback(() => {
     if (mode.type !== "desk") return;
@@ -531,6 +544,7 @@ export default function DeskApp({
             mode.type === "article" ? cardLayoutId(mode) : undefined
           }
           onGeometry={onRailGeometry}
+          onScrollActivity={handleScrollActivity}
           onLayoutAnimationStart={handleLayoutAnimationStart}
           onLayoutAnimationComplete={handleLayoutAnimationComplete}
         />

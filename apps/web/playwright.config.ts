@@ -61,6 +61,16 @@ export default defineConfig({
       name: "chromium",
       use: { ...devices["Desktop Chrome"] },
     },
+    {
+      name: "webkit",
+      testMatch: "desk-compatibility.spec.ts",
+      use: { ...devices["Desktop Safari"] },
+    },
+    {
+      name: "firefox",
+      testMatch: "desk-compatibility.spec.ts",
+      use: { ...devices["Desktop Firefox"] },
+    },
   ],
   webServer: {
     // Built first, because these tests are about what ships: the article

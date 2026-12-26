@@ -7,9 +7,10 @@ import {
 } from "../../lib/desk-distance";
 import type { DeskLightGeometry } from "./lighting/geometry";
 
-// The rail can briefly clear the viewport without revealing the easter egg.
-// This is a qualification margin, never subtracted from the displayed peak.
-const SCORE_CLEARANCE_PX = 480;
+// Qualify on fresh input as well as actual clearance. A rail already far
+// offscreen shouldn't award another stamp for a gentle nudge.
+const FIRST_HIT = { effort: 900, clearance: 600 };
+const COMBO_HIT = { effort: 1200, clearance: 800 };
 
 export default function useDeskDistanceRecord(lang: string) {
   const { tFormat } = useI18n(lang);
@@ -20,9 +21,12 @@ export default function useDeskDistanceRecord(lang: string) {
   const comboRef = useRef<HTMLSpanElement>(null);
   const announcementRef = useRef<HTMLSpanElement>(null);
   const combo = useRef(0);
-  const newGesture = useRef(false);
-  const onOutwardGesture = useCallback(() => {
-    newGesture.current = true;
+  const pendingHit = useRef<typeof FIRST_HIT | null>(null);
+  const onOutwardGesture = useCallback((effort: number) => {
+    const gate = combo.current ? COMBO_HIT : FIRST_HIT;
+    if (effort < gate.effort) return false;
+    pendingHit.current = gate;
+    return true;
   }, []);
   const best = useRef(0);
   const peak = useRef(0);
@@ -38,9 +42,8 @@ export default function useDeskDistanceRecord(lang: string) {
     delete feedback.dataset.settled;
     combo.current += 1;
     label.hidden = combo.current < 2;
-    label.textContent = label.hidden
-      ? ""
-      : tFormat("desk.combo", { count: combo.current });
+    if (!label.hidden)
+      label.firstElementChild!.textContent = `${combo.current}×`;
     if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       // Slip the paper into view once. Subsequent hits stamp only the ink.
       const stamp = !label.hidden;
@@ -48,15 +51,17 @@ export default function useDeskDistanceRecord(lang: string) {
       target.animate(
         [
           {
-            transform: stamp ? "scale(1.18)" : "translateY(14px) rotate(3deg)",
+            transform: stamp
+              ? "scale(1.42) rotate(6deg)"
+              : "translateY(14px) rotate(3deg)",
             opacity: 0,
           },
           { transform: "none", opacity: 1 },
         ],
-        { duration: stamp ? 140 : 220, easing: "ease-out", composite: "add" },
+        { duration: stamp ? 190 : 220, easing: "ease-out", composite: "add" },
       );
     }
-  }, [tFormat]);
+  }, []);
 
   const paint = useCallback(
     (distance: number, record: number) => {
@@ -121,7 +126,7 @@ export default function useDeskDistanceRecord(lang: string) {
         Number.parseFloat(rail.style.getPropertyValue("--rail-edge-x")) || 0;
       if (edge === 0) {
         const throwPeak = peak.current;
-        newGesture.current = false;
+        pendingHit.current = null;
         save();
         peak.current = 0;
         if (active.current) {
@@ -135,9 +140,7 @@ export default function useDeskDistanceRecord(lang: string) {
             tFormat("desk.distanceRecord", {
               current: formatter.format(throwPeak),
               best: formatter.format(best.current),
-            }) +
-            " " +
-            comboRef.current!.textContent;
+            }) + (combo.current > 1 ? ` ${comboRef.current!.textContent}` : "");
           hideTimer.current = window.setTimeout(() => {
             feedback.hidden = true;
             combo.current = 0;
@@ -153,7 +156,7 @@ export default function useDeskDistanceRecord(lang: string) {
         rail.parentElement?.dataset.deskEntry !== "complete"
       )
         return;
-      if (!active.current && !newGesture.current) return;
+      if (!active.current && !pendingHit.current) return;
       const distance = offDeskDistance(geometry);
       if (!distance) {
         if (
@@ -163,9 +166,9 @@ export default function useDeskDistanceRecord(lang: string) {
           feedbackRef.current!.dataset.returning = "";
         return;
       }
-      if (newGesture.current && distance >= SCORE_CLEARANCE_PX) {
+      if (pendingHit.current && distance >= pendingHit.current.clearance) {
         active.current = true;
-        newGesture.current = false;
+        pendingHit.current = null;
         delete feedbackRef.current!.dataset.returning;
         hit();
       }

@@ -17,7 +17,7 @@ export const en: UIDictionary = {
   "desk.distanceRecord":
     "Off the desk · this throw: {{current}} px · best: {{best}} px",
   "desk.best": "Best {{best}} px",
-  "desk.combo": "{{count}}× Combo",
+  "desk.combo": "Combo",
   "lightingLab.eyebrow": "DESK STUDY · LIGHT 01",
   "lightingLab.title": "A room, four ways",
   "lightingLab.intro":

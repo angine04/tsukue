@@ -252,7 +252,7 @@ test.describe("rail boundary feedback", () => {
     expect((await rail.boundingBox())!.x).toBe(0);
 
     // The rail moves freely even if the gesture never earns a score.
-    const brisk = await push(16, 120);
+    const brisk = await push(16, 150);
     expect(brisk).toBeGreaterThan(1300);
     await expect(record).toBeHidden();
     await page.clock.runFor(3000);
@@ -315,6 +315,9 @@ test.describe("rail boundary feedback", () => {
     await flick(650);
     await expect(combo).toBeHidden();
     await flick(480);
+    // Enough effort for a first hit, not a new stamp.
+    await expect(combo).toBeHidden();
+    await flick(500);
     await expect(combo).toHaveText("2× Combo");
     await flick(200, true);
     await expect(combo).toHaveText("2× Combo");
@@ -326,13 +329,17 @@ test.describe("rail boundary feedback", () => {
     await flick(120);
     await expect(combo).toHaveText("2× Combo");
     await page.clock.runFor(300);
+    // A throw that earned the initial slip doesn't clear the combo margin.
     await flick(1800);
+    await page.clock.runFor(416);
+    await expect(combo).toHaveText("2× Combo");
+    await flick(2200);
     await page.clock.runFor(320);
     await expect(combo).toHaveText("3× Combo");
     await page.clock.runFor(300);
     await flick(120);
     await expect(combo).toHaveText("3× Combo");
-    await flick(1800);
+    await flick(2200);
     await page.clock.runFor(320);
     await expect(combo).toHaveText("4× Combo");
     await page.clock.runFor(6000);

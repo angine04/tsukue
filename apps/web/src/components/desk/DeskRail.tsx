@@ -55,7 +55,7 @@ interface DeskRailProps {
   /** Layout id of the open sheet, so its card can step out of the document. */
   expandedLayoutId?: string;
   placementResetKey?: number;
-  onOutwardGesture: () => void;
+  onOutwardGesture: (effort: number) => boolean;
   onPlacementsChange?: (dirty: boolean) => void;
   onGeometry?: DeskRailGeometryListener;
   onScrollActivity: (scrolling: boolean) => void;

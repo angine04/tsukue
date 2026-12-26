@@ -563,7 +563,9 @@ export default function DeskApp({
           aria-hidden="true"
         >
           <div className="desk-impact">
-            <span ref={comboRef} className="desk-combo" hidden />
+            <span ref={comboRef} className="desk-combo" hidden>
+              <b /> {t("desk.combo")}
+            </span>
             <strong ref={scoreRef} />
             <span className="desk-score-unit">px</span>
             <span ref={bestRef} className="desk-best" />

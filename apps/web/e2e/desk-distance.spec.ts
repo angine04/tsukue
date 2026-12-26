@@ -60,10 +60,10 @@ test("only a fully off-screen throw unlocks a record, which survives reload and 
   await page.mouse.move(640, 400);
   // Clearing the screen alone is no longer a score, but the spring must
   // still let the entire rail pass the edge.
-  await page.mouse.wheel(-1300, 0);
+  await page.mouse.wheel(-1650, 0);
   await page.waitForFunction(() =>
     Array.from(document.querySelectorAll(".desk-card")).every(
-      (card) => card.getBoundingClientRect().left >= innerWidth,
+      (card) => card.getBoundingClientRect().left >= innerWidth + 480,
     ),
   );
   await expect(page.locator(recordSelector)).toBeHidden();

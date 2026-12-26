@@ -13,7 +13,7 @@ export type RailEdgeSpring = keyof typeof RAIL_EDGE_SPRINGS;
 interface ReboundOptions {
   railRef: RefObject<HTMLUListElement | null>;
   onGeometry: () => void;
-  onOutwardGesture: () => void;
+  onOutwardGesture: (effort: number) => boolean;
   spring?: RailEdgeSpring;
 }
 
@@ -23,7 +23,6 @@ const EFFORT_DECAY_MS = 85;
 const SOFT_EDGE_PX = 160;
 const FREE_THROW_PX = 420;
 const SOFT_GAIN = 0.12;
-const SCORE_EFFORT_PX = 720;
 
 function edgeTravel(effort: number) {
   if (effort <= SOFT_EDGE_PX) return effort * SOFT_GAIN;
@@ -200,10 +199,7 @@ export default function useRailRebound({
       state.effort = before + Math.abs(delta);
       if (scoreEffort.current !== null) {
         scoreEffort.current = scoreEffort.current * decay + Math.abs(delta);
-        if (!rate || scoreEffort.current >= SCORE_EFFORT_PX) {
-          scoreEffort.current = null;
-          onOutwardGesture();
-        }
+        if (onOutwardGesture(scoreEffort.current)) scoreEffort.current = null;
       }
       if (!rate) {
         write(offset.current + delta);

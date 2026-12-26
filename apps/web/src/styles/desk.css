@@ -427,19 +427,27 @@
 
 .desk-combo {
   position: absolute;
-  top: -0.45rem;
-  right: 0.4rem;
-  rotate: 9deg;
-  padding: 0.25rem 0.5rem;
-  font: 700 0.75rem / 1.15 var(--font-sans);
+  top: -1.65rem;
+  right: -1.2rem;
+  rotate: 12deg;
+  padding: 0.32rem 0.75rem;
+  font: 700 0.9rem / 1 var(--font-sans);
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--color-accent);
-  background-color: var(--color-card-ivory);
-  border: 2px solid;
+  color: var(--color-card-ivory);
+  background: var(--paper-tile) var(--color-accent);
+  background-size: var(--paper-tile-size);
   outline: 1px solid;
   outline-offset: -4px;
   border-radius: 2px;
+  box-shadow: var(--shadow-card-contact);
+}
+
+.desk-combo b {
+  margin-right: 0.15em;
+  vertical-align: middle;
+  font-size: 2rem;
+  letter-spacing: -0.04em;
 }
 
 .desk-score[data-returning] {
@@ -482,10 +490,18 @@
     font-size: 1.6rem;
   }
 
-  .desk-score[data-returning] .desk-combo {
+  .desk-score[data-returning] .desk-combo:not([hidden]) {
     position: static;
+    display: inline-block;
     margin-right: 0.55rem;
+    padding: 0.3rem 0.5rem;
+    vertical-align: middle;
+    font-size: 0.75rem;
     rotate: none;
+  }
+
+  .desk-score[data-returning] .desk-combo b {
+    font-size: 1.2rem;
   }
 
   .desk-score[data-returning] .desk-best {

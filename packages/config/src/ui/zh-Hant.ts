@@ -17,7 +17,7 @@ export const zhHant: UIDictionary = {
   "desk.distanceRecord":
     "飛出桌面 · 本次最遠 {{current}} px · 歷史最佳 {{best}} px",
   "desk.best": "歷史最佳 {{best}} px",
-  "desk.combo": "{{count}}× 連擊",
+  "desk.combo": "連擊",
   "lightingLab.eyebrow": "書桌光線研究 · 01",
   "lightingLab.title": "一張書桌，四種光",
   "lightingLab.intro": "同一張書桌、同一批文章，在四種光線下呈現。",
